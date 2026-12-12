@@ -60,3 +60,11 @@ Example HTTP 409
 ```
 
 403 FORBIDDEN_ORIGIN or PUSH_DISABLED, 400 INVALID_JSON, 411 LENGTH_REQUIRED, 413 BODY_TOO_LARGE, 415 JSON_REQUIRED, 422 INVALID_REQUEST / UNKNOWN_TASK / INVALID_DATASET, 404 UNKNOWN_RUN / UNKNOWN_MEDIA, 409 BUSY / RESULT_UNAVAILABLE, 503 START_FAILED. A failed worker returns HTTP 200 status with state error and error.type ENGINE_EXIT, INVALID_GEOMETRY, MISSING_DEPENDENCY, WORKER_FAILED, WORKER_TIMEOUT or WORKER_PROTOCOL. Treat message as display text.
+
+## M1 mock implementation
+
+Implemented locally in server/ for review. The live mock frames 0–2 each have
+1856 points and position [index, 5, 1] for mock-car. Frame 3 has 1025 points
+and only an outside marker retaining the last geometry. All frames use
+number = index. The examples above are abbreviated. See server/README.md
+for the smoke test. The contract remains provisional pending frontend review.
