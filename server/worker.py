@@ -29,9 +29,25 @@ def simulate(job, directory):
     return dict(task="lidar3d", frames=frames, tracks=[item], totals={"tracks": 1})
 
 
-def execute(job, directory, handler=simulate):
+def dispatch(job, directory):
+    if "config" not in job:
+        return simulate(job, directory)
+    from .local import infer, InputError
+    try:
+        return infer(job, directory)
+    except (InputError, OSError):
+        raise InvalidInput() from None
+
+
+class InvalidInput(Exception):
+    pass
+
+
+def execute(job, directory, handler=dispatch):
     try:
         return dict(runId=job["runId"], result=handler(job, directory))
+    except InvalidInput:
+        code = "INVALID_INPUT"
     except SystemExit:
         code = "ENGINE_EXIT"
     except ValueError:

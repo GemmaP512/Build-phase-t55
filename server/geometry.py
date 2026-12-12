@@ -38,3 +38,45 @@ def dense_track(tid, label, shapes, count):
     if not keys:
         raise ValueError("Empty track")
     return dict(id=tid, label=label, kind="cuboid3d", dense=True, keyframes=keys)
+
+
+def validate_real(job, result, directory):
+    """Check worker metadata, track boundaries and identifiers before publication."""
+    from track3d import LABELS
+    rid, config = job["runId"], job["config"]
+    count = len(config["files"])
+    tracks = result["tracks"]
+    model = result["model"]
+    if (result["task"] != "lidar3d" or len(result["frames"]) != count or
+            result["totals"] != {"tracks": len(tracks)} or
+            model["name"] != "CenterPoint" or model["sha256"] != config["digest"] or
+            model["judge"] != config["judge"] or model["device"] not in ("cpu", "cuda")):
+        raise ValueError("Result mismatch")
+    blobs = []
+    for i, name in enumerate(config["files"]):
+        path = directory / f"{i}.bin"
+        if path.is_symlink() or not 0 < path.stat().st_size <= 200000*16:
+            raise ValueError("Bad media size")
+        data = path.read_bytes()
+        if result["frames"][i] != dict(frame_info(rid, i, data), name=name):
+            raise ValueError("Bad metadata")
+        blobs.append(data)
+    for j, track in enumerate(tracks):
+        tid = f"{rid}-t{j}"
+        keys = track["keyframes"]
+        if (track["id"] != tid or track["label"] not in LABELS.values() or
+                track["kind"] != "cuboid3d" or track["dense"] is not True or not keys):
+            raise ValueError("Bad track")
+        for k, key in enumerate(keys):
+            i, g = key["frame"], key["geom"]
+            if (type(i) is not int or not 0 <= i < count or i != keys[0]["frame"]+k or
+                    type(key["outside"]) is not bool or g["outside"] != key["outside"] or
+                    (key["outside"] and (not k or k != len(keys)-1)) or
+                    (k == len(keys)-1 and i < count-1 and not key["outside"]) or
+                    g["id"] != f"{tid}-f{i}" or g["frame"] != i or g["space"] != "lidar" or
+                    g["label"] != track["label"] or g["kind"] != "cuboid3d" or
+                    type(g["occluded"]) is not bool or len(g["size"]) != 3 or
+                    len(g["position"]) != 3 or min(g["size"]) <= 0 or
+                    not all(math.isfinite(v) for v in g["size"]+g["position"]+[g["yaw"]])):
+                raise ValueError("Bad keyframe")
+    return blobs

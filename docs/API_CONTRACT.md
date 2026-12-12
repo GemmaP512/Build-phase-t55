@@ -68,3 +68,23 @@ Implemented locally in server/ for review. The live mock frames 0–2 each have
 and only an outside marker retaining the last geometry. All frames use
 number = index. The examples above are abbreviated. See server/README.md
 for the smoke test. The contract remains provisional pending frontend review.
+
+## M2 local mode · proposed additive extension
+
+Start with python -m server.real using the operator-selected directory. Same
+routes and geometry as v0.1. For this process provenance and X-Provenance
+are real, capabilities.real is true and the sole dataset is local-lidar.
+The dataset is fixed on startup and cannot be changed via HTTP. Request body
+
+```json
+{"task":"lidar3d","datasetId":"local-lidar","mode":"dry-run","provenance":"real","options":{}}
+```
+
+Here dry-run means inference with no CVAT write. The server rejects a mismatch
+of dataset or provenance. Frame name is the local basename and number is
+the zero-based offline index. Varying frame counts, zero tracks and variable
+track lengths are valid. The additional result.model object provides name
+(CenterPoint), sha256, judge (boolean) and device (cpu or cuda). Never assume
+the synthetic closing frame in real data. INVALID_INPUT denotes a rejected
+file, changed checkpoint or local file access error. The real mode has no mock
+fallback. Validate on target hardware before claiming real inference results.
