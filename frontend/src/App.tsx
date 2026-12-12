@@ -130,7 +130,7 @@ export default function App() {
   );
 
   const effectiveProvenance =
-    result?.provenance ?? pointCloud?.provenance ?? (apiMode === 'mock' ? 'mock' : 'real');
+    result?.provenance ?? pointCloud?.provenance ?? datasets.find((d) => d.id === selectedDatasetId)?.provenance ?? 'mock';
 
   return (
     <div className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-[#0c0e12] p-2 text-[#edf0f5]">

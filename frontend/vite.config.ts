@@ -7,12 +7,21 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    strictPort: true,
+    cors: false,
     proxy: {
-      // Same-origin proxy for Developer B's local FastAPI wrapper.
-      // changeOrigin is kept false so localhost Host header validation stays intact.
       '/api': {
-        target: process.env.VITE_BACKEND_ORIGIN || 'http://127.0.0.1:8000',
-        changeOrigin: false,
+        target: 'http://127.0.0.1:8712',
+        changeOrigin: true,
+        bypass(req) {
+          const { host, origin } = req.headers;
+          const validHost = host === '127.0.0.1:5173' || host === 'localhost:5173';
+          if (!validHost || (origin !== undefined && origin !== 'http://' + host)
+              || req.headers['sec-fetch-site'] === 'cross-site') {
+            return false;
+          }
+          if (origin) req.headers.origin = 'http://127.0.0.1:8712';
+        },
       },
     },
   },

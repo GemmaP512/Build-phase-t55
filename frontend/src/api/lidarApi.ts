@@ -7,6 +7,8 @@ import {
 } from '../mocks/syntheticLidar';
 import type {
   CameraReferenceItem,
+  Cuboid3D,
+  LidarTrack,
   DatasetSummary,
   LidarInferenceRequest,
   LidarInferenceResult,
@@ -32,6 +34,7 @@ export class LidarApiError extends Error {
 export interface LidarApiAdapter {
   readonly mode: ApiAdapterMode;
   listDatasets(): Promise<DatasetSummary[]>;
+  currentRunId?(): Promise<string | undefined>;
   startDryRun(req: LidarInferenceRequest): Promise<{ runId: string }>;
   getRunProgress(runId: string): Promise<LidarRunProgress>;
   getRunResult(runId: string): Promise<LidarInferenceResult>;
@@ -235,14 +238,19 @@ class MockLidarApiAdapter implements LidarApiAdapter {
   }
 }
 
-/**
- * Provisional HTTP adapter for Developer B's local FastAPI wrapper (`server/`).
- * Uses same-origin `/api/...` routes so Vite's local proxy preserves loopback Host checks.
- * Endpoint paths are provisional until `docs/API_CONTRACT.md` v0.1 is published by Developer B.
- */
+// Wire fields differ from the renderer's view models.
+type WireTrack = Pick<LidarTrack, 'id' | 'label' | 'kind' | 'dense'> & {
+  keyframes: { frame: number; outside: boolean; geom: Omit<Cuboid3D, 'trackId' | 'source'> }[];
+};
+type WireResult = Pick<LidarInferenceResult, 'runId' | 'task' | 'frames' | 'provenance'> & {
+  version: '0.1';
+  tracks: WireTrack[];
+};
+
 class HttpLidarApiAdapter implements LidarApiAdapter {
   readonly mode: ApiAdapterMode = 'real';
   private readonly basePath: string;
+  private dataset?: DatasetSummary;
 
   constructor(basePath = '/api') {
     this.basePath = basePath.replace(/\/$/, '');
@@ -261,15 +269,15 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
     } catch {
       throw new LidarApiError(
         'BACKEND_UNREACHABLE',
-        'Local FastAPI wrapper is not reachable on /api (127.0.0.1:8000). Switch to Mock mode or start Developer B’s local server once available.'
+        'Local FastAPI wrapper is not reachable on /api (127.0.0.1:8712). Start the server or switch to Mock mode.'
       );
     }
 
     if (!res.ok) {
       let detail = `${res.status} ${res.statusText}`;
       try {
-        const body = (await res.json()) as { error?: string; detail?: string };
-        detail = body.error || body.detail || detail;
+        const body = (await res.json()) as { error?: { message: string }; detail?: string };
+        detail = body.error?.message || body.detail || detail;
       } catch {
         // Keep HTTP status fallback
       }
@@ -286,27 +294,63 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
   }
 
   async listDatasets(): Promise<DatasetSummary[]> {
-    const data = await this.requestJson<{ datasets?: DatasetSummary[] } | DatasetSummary[]>(
-      '/datasets'
-    );
-    return Array.isArray(data) ? data : (data.datasets ?? []);
+    this.dataset = undefined;
+    const data = await this.requestJson<{ version: string; provenance: Provenance;
+      datasets: Omit<DatasetSummary, 'provenance'>[] }>('/datasets');
+    if (data.version !== '0.1' || !['mock', 'real'].includes(data.provenance)
+        || data.datasets.length !== 1) {
+      throw new LidarApiError('CONTRACT', 'Expected a v0.1 local LiDAR dataset.');
+    }
+    this.dataset = { ...data.datasets[0], provenance: data.provenance };
+    return [this.dataset];
+  }
+
+  async currentRunId(): Promise<string | undefined> {
+    try {
+      return (await this.requestJson<{ runId: string }>('/runs/current')).runId;
+    } catch (err) {
+      if (err instanceof LidarApiError && err.status === 404) return undefined;
+      throw err;
+    }
   }
 
   async startDryRun(req: LidarInferenceRequest): Promise<{ runId: string }> {
+    if (!this.dataset || this.dataset.id !== req.datasetId) {
+      throw new LidarApiError('DATASET', 'Refresh the local dataset before running.');
+    }
     return this.requestJson<{ runId: string }>('/runs', {
       method: 'POST',
-      body: JSON.stringify(req),
+      body: JSON.stringify({ task: req.task, datasetId: req.datasetId, mode: 'dry-run',
+        provenance: this.dataset.provenance, options: {} }),
     });
   }
 
   async getRunProgress(runId: string): Promise<LidarRunProgress> {
-    return this.requestJson<LidarRunProgress>(`/runs/${encodeURIComponent(runId)}`);
+    const data = await this.requestJson<Pick<LidarRunProgress, 'runId' | 'state' | 'log' | 'provenance'>
+      & { error?: { type: string; message: string } }>(`/runs/${encodeURIComponent(runId)}`);
+    if (!this.dataset || data.runId !== runId || data.provenance !== this.dataset.provenance) {
+      throw new LidarApiError('RUN_CHANGED', 'Reconnect to the local API.');
+    }
+    return { ...data, datasetId: this.dataset.id, indeterminate: true,
+      step: data.log.at(-1)?.line,
+      error: data.error && { code: data.error.type, message: data.error.message } };
   }
 
   async getRunResult(runId: string): Promise<LidarInferenceResult> {
-    return this.requestJson<LidarInferenceResult>(
-      `/runs/${encodeURIComponent(runId)}/result`
-    );
+    const data = await this.requestJson<WireResult>(`/runs/${encodeURIComponent(runId)}/result`);
+    if (!this.dataset || data.version !== '0.1' || data.runId !== runId ||
+        data.provenance !== this.dataset.provenance) {
+      throw new LidarApiError('CONTRACT', 'Unexpected result. Reconnect to the local API.');
+    }
+    const totals: Record<string, number> = {};
+    const tracks = data.tracks.map((track): LidarTrack => {
+      totals[track.label] = (totals[track.label] ?? 0) + 1;
+      return { ...track, source: 'auto', keyframes: track.keyframes.map(({frame, outside, geom}) => ({
+        frame, outside, cuboid: { ...geom, frame, outside, trackId: track.id, source: 'auto' },
+      })) };
+    });
+    return { ...data, tracks, totals, warnings: [], contractVersion: data.version,
+      datasetId: this.dataset.id };
   }
 
   async getFramePointCloud(
@@ -333,32 +377,18 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
       );
     }
     const buf = await res.arrayBuffer();
-    return decodeBinaryPointCloud(buf, frameIndex, 'real');
+    const origin = res.headers.get('X-Provenance');
+    if (!this.dataset || origin !== this.dataset.provenance || _datasetId !== this.dataset.id) {
+      throw new LidarApiError('PROVENANCE', 'Unexpected point cloud source.');
+    }
+    return decodeBinaryPointCloud(buf, frameIndex, origin);
   }
 
-  async getFrameCameras(
-    runId: string,
-    _datasetId: string,
-    frameIndex: number
-  ): Promise<CameraReferenceItem[]> {
-    try {
-      const data = await this.requestJson<
-        { cameras?: CameraReferenceItem[] } | CameraReferenceItem[]
-      >(`/runs/${encodeURIComponent(runId)}/frames/${frameIndex}/cameras`);
-      return Array.isArray(data) ? data : (data.cameras ?? []);
-    } catch {
-      return [
-        {
-          frame: frameIndex,
-          name: 'CAM_FRONT',
-          imageUrl: null,
-          calibration: null,
-          unavailableReason:
-            'No context camera endpoint or camera images available for this frame; camera calibration is unavailable.',
-        },
-      ];
-    }
+  async getFrameCameras(): Promise<CameraReferenceItem[]> {
+    // API v0.1 exposes no camera endpoint.
+    return [];
   }
+
 }
 
 export const mockLidarApi = new MockLidarApiAdapter();

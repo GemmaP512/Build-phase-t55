@@ -1,8 +1,5 @@
 /**
- * PROVISIONAL FRONTEND DATA CONTRACTS — pre-v0.1
- *
- * Canonical contract owner: Developer B (`docs/API_CONTRACT.md`).
- * Do NOT treat these types as frozen until reviewed against Developer B's contract.
+ * Studio view models. The HTTP adapter normalizes docs/API_CONTRACT.md v0.1.
  *
  * Grounded in Phase 1.1 static verification:
  * - LiDAR coordinate space (`space: "lidar"`): nuScenes LIDAR_TOP right-handed metres
@@ -169,7 +166,7 @@ export interface LidarInferenceResult {
   runId: string;
   datasetId: string;
   task: 'lidar3d';
-  contractVersion: 'provisional-0.1';
+  contractVersion: 'provisional-0.1' | '0.1';
   frames: LidarFrameMeta[];
   tracks: LidarTrack[];
   /** Per-label track counts (`totals` returned by `adapter_lidar3d`) */

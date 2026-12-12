@@ -60,7 +60,7 @@ interface StudioState {
   selectDataset: (datasetId: string) => void;
   updateRunOptions: (patch: Partial<LidarRunOptions>) => void;
   initializeStudio: () => Promise<void>;
-  triggerDryRun: () => Promise<void>;
+  triggerDryRun: (existingId?: string) => Promise<void>;
   setFrameIndex: (frameIndex: number) => Promise<void>;
   selectTrack: (trackId: string | null) => void;
   toggleTrackHidden: (trackId: string) => void;
@@ -96,6 +96,8 @@ function formatErr(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
 }
+
+let session = 0;
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   apiMode: initialMode,
@@ -136,8 +138,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   cameraCommand: { seq: 0, kind: 'reset' },
 
   setApiMode: async (mode) => {
+    const token = ++session;
     set({
-      apiMode: mode,
+      apiMode: mode, selectedDatasetId: '', selectedTrackId: null,
+      cameras: [], currentFrameIndex: 0, hiddenTrackIds: [], isLoadingFrame: false,
       isPlaying: false,
       errorBanner: null,
       datasets: [],
@@ -149,8 +153,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const api = getLidarApi(mode);
     try {
       const datasets = await api.listDatasets();
+      if (token !== session) return;
       const firstId = datasets[0]?.id ?? '';
       set({ datasets, selectedDatasetId: firstId });
+      if (mode === 'real' && firstId) {
+        const current = await api.currentRunId?.();
+        if (current && token === session && !get().activeRunId) await get().triggerDryRun(current);
+      }
       if (mode === 'mock' && firstId) {
         const seedRunId = `mock-run-${firstId}`;
         if (firstId === SYNTHETIC_DATASETS[0].id) {
@@ -162,6 +171,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             api.getFramePointCloud(seedRunId, firstId, 0),
             api.getFrameCameras(seedRunId, firstId, 0),
           ]);
+          if (token !== session) return;
           set({
             activeRunId: seedRunId,
             runProgress: progress,
@@ -174,7 +184,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }
       }
     } catch (err) {
-      set({ errorBanner: formatErr(err) });
+      if (token === session) set({ errorBanner: formatErr(err) });
     }
   },
 
@@ -190,7 +200,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     await get().setApiMode(get().apiMode);
   },
 
-  triggerDryRun: async () => {
+  triggerDryRun: async (existingId) => {
+    const token = session;
     const { apiMode, selectedDatasetId, runOptions } = get();
     if (!selectedDatasetId) {
       set({ errorBanner: 'Select a point-cloud dataset before starting a dry-run.' });
@@ -204,19 +215,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     });
 
     try {
-      const { runId } = await api.startDryRun({
+      const { runId } = existingId ? { runId: existingId } : await api.startDryRun({
         task: 'lidar3d',
         datasetId: selectedDatasetId,
         options: runOptions,
         mode: 'dry-run',
       });
-      set({ activeRunId: runId });
+      if (token !== session) return;
+      set({ activeRunId: runId, result: null, pointCloud: null, cameras: [], selectedTrackId: null });
 
       // Poll until terminal state ('done' or 'error')
-      for (let attempt = 0; attempt < 240; attempt += 1) {
+      for (let attempt = 0; attempt < 3660; attempt += 1) {
         const progress = await api.getRunProgress(runId);
         // Guard against stale polls if mode or activeRunId changed
-        if (get().activeRunId !== runId) return;
+        if (token !== session || get().activeRunId !== runId) return;
         set({ runProgress: progress });
 
         if (progress.state === 'error') {
@@ -233,6 +245,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             api.getFramePointCloud(runId, result.datasetId, 0),
             api.getFrameCameras(runId, result.datasetId, 0),
           ]);
+          if (token !== session || get().activeRunId !== runId) return;
           set({
             result,
             currentFrameIndex: 0,
@@ -244,10 +257,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           return;
         }
 
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 500));
       }
     } catch (err) {
-      set({ errorBanner: formatErr(err) });
+      if (token === session) set({ errorBanner: formatErr(err) });
     }
   },
 
@@ -264,11 +277,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         api.getFramePointCloud(activeRunId, result.datasetId, clamped),
         api.getFrameCameras(activeRunId, result.datasetId, clamped),
       ]);
-      if (get().currentFrameIndex === clamped) {
+      if (get().activeRunId === activeRunId && get().currentFrameIndex === clamped) {
         set({ pointCloud: cloud, cameras, isLoadingFrame: false });
       }
     } catch (err) {
-      set({ isLoadingFrame: false, errorBanner: formatErr(err) });
+      if (get().activeRunId === activeRunId) set({ isLoadingFrame: false, errorBanner: formatErr(err) });
     }
   },
 

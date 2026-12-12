@@ -486,7 +486,11 @@ export function RightInspectorDock({
             )}
           </div>
 
-          {/* Options card */}
+          {apiMode === 'real' ? (
+            <p className="p-3 text-xs text-[#9ca4b3]">
+              Detection settings and frame limit are configured when the local server starts.
+            </p>
+          ) : (
           <div className="studio-card p-3 space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[#edf0f5]">
               <Sliders className="h-3.5 w-3.5 text-[#8fb4ff]" />
@@ -545,6 +549,7 @@ export function RightInspectorDock({
               />
             </label>
           </div>
+          )}
 
           <button
             type="button"
@@ -591,8 +596,7 @@ export function RightInspectorDock({
           )}
 
           <p className="px-1 text-[11px] leading-relaxed text-[#6e7787]">
-            Dry-runs preview tracks locally without writing to CVAT. API schemas
-            are provisional until the backend contract is finalized.
+            Dry-runs preview tracks locally without writing to CVAT.
           </p>
         </div>
       )}
