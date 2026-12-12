@@ -108,8 +108,9 @@ export function CuboidLayer({
                 center
                 style={{ pointerEvents: 'none' }}
               >
-                <div className="whitespace-nowrap rounded border border-sky-400/70 bg-slate-950/90 px-2 py-0.5 font-mono text-[11px] text-sky-100 shadow-lg">
-                  {cuboid.label} · {cuboid.trackId}
+                <div className="whitespace-nowrap rounded-md border border-white/15 bg-[#13161c]/90 px-2 py-0.5 text-[11px] font-medium text-[#edf0f5] shadow-lg backdrop-blur-sm tabular-nums">
+                  {cuboid.label}{' '}
+                  <span className="text-[#8791a3]">· {cuboid.trackId}</span>
                 </div>
               </Html>
             )}

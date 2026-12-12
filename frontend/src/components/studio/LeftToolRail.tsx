@@ -44,20 +44,21 @@ export function LeftToolRail({
   onToggleLogDrawer,
 }: LeftToolRailProps) {
   const btnBase =
-    'flex h-8 w-8 items-center justify-center rounded border transition-colors';
+    'flex h-8 w-8 items-center justify-center rounded-lg transition-colors';
   const inactive =
-    'border-transparent text-slate-400 hover:border-slate-700 hover:bg-slate-800 hover:text-slate-100';
-  const active = 'border-sky-500/50 bg-sky-950/70 text-sky-300';
+    'text-[#8791a3] hover:bg-white/[0.06] hover:text-[#edf0f5]';
+  const active =
+    'bg-[#5b8def]/18 text-[#8fb4ff] ring-1 ring-inset ring-[#5b8def]/30';
 
   return (
     <nav
       aria-label="3D viewport tools"
-      className="flex w-11 shrink-0 flex-col items-center gap-1.5 border-r border-slate-800 bg-slate-900 py-2.5"
+      className="studio-panel flex w-12 shrink-0 flex-col items-center gap-1.5 py-2.5"
     >
       <button
         type="button"
         onClick={onResetCamera}
-        title="Reset perspective camera (R)"
+        title="Reset camera (R)"
         className={`${btnBase} ${inactive}`}
       >
         <RotateCcw className="h-4 w-4" />
@@ -67,8 +68,8 @@ export function LeftToolRail({
         type="button"
         onClick={onFocusSelected}
         disabled={!hasSelection}
-        title="Focus selected cuboid (F)"
-        className={`${btnBase} ${inactive} disabled:opacity-30`}
+        title="Focus selected object (F)"
+        className={`${btnBase} ${inactive} disabled:opacity-25 disabled:hover:bg-transparent`}
       >
         <Crosshair className="h-4 w-4" />
       </button>
@@ -76,18 +77,18 @@ export function LeftToolRail({
       <button
         type="button"
         onClick={onTopDownCamera}
-        title="Snap perspective to Bird's-Eye View (T)"
+        title="Top-down view (T)"
         className={`${btnBase} ${inactive}`}
       >
         <Compass className="h-4 w-4" />
       </button>
 
-      <div className="my-1 h-px w-6 bg-slate-800" />
+      <div className="my-1.5 h-px w-6 bg-white/[0.08]" />
 
       <button
         type="button"
         onClick={onCyclePointColor}
-        title={`Point coloring: ${pointColorMode} (click to cycle Height / Intensity / Flat)`}
+        title={`Point shading: ${pointColorMode} (click to cycle)`}
         className={`${btnBase} ${active}`}
       >
         <Palette className="h-4 w-4" />
@@ -96,7 +97,7 @@ export function LeftToolRail({
       <button
         type="button"
         onClick={onToggleGridAndAxes}
-        title="Toggle 10/25/50m range rings & LiDAR axes"
+        title="Toggle range rings & sensor axes"
         className={`${btnBase} ${showGridAndAxes ? active : inactive}`}
       >
         <Grid className="h-4 w-4" />
@@ -105,7 +106,7 @@ export function LeftToolRail({
       <button
         type="button"
         onClick={onToggleOrthoStrip}
-        title="Toggle Top / Side / Front orthographic views"
+        title="Toggle Top / Side / Front views"
         className={`${btnBase} ${showOrthoStrip ? active : inactive}`}
       >
         <Layers className="h-4 w-4" />
@@ -114,7 +115,7 @@ export function LeftToolRail({
       <button
         type="button"
         onClick={onToggleCameraPanel}
-        title="Toggle RGB camera reference panel"
+        title="Toggle camera reference panel"
         className={`${btnBase} ${showCameraPanel ? active : inactive}`}
       >
         <Camera className="h-4 w-4" />
@@ -125,7 +126,7 @@ export function LeftToolRail({
       <button
         type="button"
         onClick={onToggleLogDrawer}
-        title="Toggle run status & logs console"
+        title="Toggle run logs"
         className={`${btnBase} ${showLogDrawer ? active : inactive}`}
       >
         <Terminal className="h-4 w-4" />

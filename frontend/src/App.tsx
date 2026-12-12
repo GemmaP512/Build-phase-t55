@@ -133,7 +133,7 @@ export default function App() {
     result?.provenance ?? pointCloud?.provenance ?? (apiMode === 'mock' ? 'mock' : 'real');
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-[#0c0e12] p-2 text-[#edf0f5]">
       <TopToolbar
         apiMode={apiMode}
         provenance={effectiveProvenance}
@@ -152,23 +152,23 @@ export default function App() {
       {errorBanner && (
         <div
           role="alert"
-          className="flex items-center justify-between border-b border-red-500/40 bg-red-950/80 px-3.5 py-1.5 text-xs text-red-100"
+          className="flex items-center justify-between rounded-xl border border-rose-400/25 bg-rose-950/50 px-3.5 py-2 text-xs text-rose-100"
         >
           <div className="flex items-center gap-2">
-            <AlertOctagon className="h-4 w-4 shrink-0 text-red-300" />
+            <AlertOctagon className="h-4 w-4 shrink-0 text-rose-300" />
             <span>{errorBanner}</span>
           </div>
           <button
             type="button"
             onClick={clearError}
-            className="rounded p-0.5 text-red-200 hover:bg-red-900"
+            className="rounded-md p-1 text-rose-200 transition-colors hover:bg-rose-500/20"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 gap-2 overflow-hidden">
         <LeftToolRail
           hasSelection={Boolean(selectedCuboid)}
           pointColorMode={pointColorMode}
@@ -191,9 +191,9 @@ export default function App() {
         />
 
         {/* Center 3D workspace column */}
-        <main className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex flex-1 overflow-hidden">
-            <div className="flex-1 overflow-hidden">
+        <main className="flex flex-1 flex-col gap-2 overflow-hidden">
+          <div className="flex flex-1 gap-2 overflow-hidden">
+            <div className="studio-panel flex-1 overflow-hidden">
               <PerspectiveViewport
                 pointsXyzi={pointCloud?.points ?? null}
                 cuboids={activeCuboids}

@@ -1,4 +1,4 @@
-import { Maximize2, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   colorForClass,
@@ -26,7 +26,7 @@ function OrthoCanvasPane({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [canvasSize, setCanvasSize] = useState({ width: 300, height: 165 });
+  const [canvasSize, setCanvasSize] = useState({ width: 300, height: 150 });
 
   useEffect(() => {
     const el = containerRef.current;
@@ -60,8 +60,8 @@ function OrthoCanvasPane({
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Background void matching CVAT 3D orthographic panes
-    ctx.fillStyle = '#05070a';
+    // Calm studio viewport void
+    ctx.fillStyle = '#080a0e';
     ctx.fillRect(0, 0, width, height);
 
     const cx = width / 2;
@@ -69,8 +69,8 @@ function OrthoCanvasPane({
     const halfMeters = projection.halfExtent / zoom;
     const pxPerMeter = Math.min(width, height) / (2 * Math.max(halfMeters, 0.25));
 
-    // Subtle 1m metric grid & centre crosshairs
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+    // Softer metric grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.lineWidth = 1;
     const stepM = halfMeters > 8 ? 5 : halfMeters > 3 ? 1 : 0.5;
     const maxSteps = Math.ceil((Math.max(width, height) / 2) / (stepM * pxPerMeter));
@@ -84,7 +84,8 @@ function OrthoCanvasPane({
     }
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
+    // Subtle centerlines
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.beginPath();
     ctx.moveTo(cx, 0);
     ctx.lineTo(cx, height);
@@ -92,85 +93,95 @@ function OrthoCanvasPane({
     ctx.lineTo(width, cy);
     ctx.stroke();
 
-    // Draw projected LiDAR slab points
+    // Projected LiDAR slab points
     for (const pt of projection.points) {
       const sx = cx + pt.u * pxPerMeter;
       const sy = cy - pt.v * pxPerMeter;
       if (sx < -2 || sx > width + 2 || sy < -2 || sy > height + 2) continue;
       if (pt.insideBox) {
-        ctx.fillStyle = '#bbf7d0';
+        ctx.fillStyle = '#a7f3d0';
         ctx.fillRect(sx - 1.25, sy - 1.25, 2.5, 2.5);
       } else {
-        const alpha = 0.26 + pt.intensity * 0.38;
-        ctx.fillStyle = `rgba(148, 163, 184, ${alpha.toFixed(2)})`;
+        const alpha = 0.22 + pt.intensity * 0.34;
+        ctx.fillStyle = `rgba(156, 164, 179, ${alpha.toFixed(2)})`;
         ctx.fillRect(sx - 0.9, sy - 0.9, 1.8, 1.8);
       }
     }
 
-    // Draw CVAT-inspired orthographic cuboid footprint when an object is selected
+    // Selected cuboid projection outline
     if (target.isObject) {
       const bw = projection.boxSpanU * pxPerMeter;
       const bh = projection.boxSpanV * pxPerMeter;
       const x0 = cx - bw / 2;
       const y0 = cy - bh / 2;
 
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+      ctx.fillStyle = 'rgba(78, 201, 144, 0.12)';
       ctx.fillRect(x0, y0, bw, bh);
 
-      ctx.strokeStyle = accentColor || '#4ade80';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = accentColor || '#4ec990';
+      ctx.lineWidth = 1.5;
       ctx.strokeRect(x0, y0, bw, bh);
 
-      // Four red corner inspection markers (read-only, matching CVAT Standard 3D ortho view)
+      // Subtle corner inspection markers
       const corners: [number, number][] = [
         [x0, y0],
         [x0 + bw, y0],
         [x0 + bw, y0 + bh],
         [x0, y0 + bh],
       ];
-      ctx.fillStyle = '#ef4444';
+      ctx.fillStyle = '#f87171';
       for (const [rx, ry] of corners) {
         ctx.beginPath();
-        ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+        ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Green heading orientation dot (top in Top view, right in Side view, centre-top in Front view)
-      ctx.fillStyle = '#22c55e';
+      // Soft emerald heading indicator
+      ctx.fillStyle = '#4ec990';
       ctx.beginPath();
       if (projection.headingDirection === 'up') {
-        ctx.arc(cx, Math.max(8, y0 - 11), 3.6, 0, Math.PI * 2);
+        ctx.arc(cx, Math.max(8, y0 - 10), 3.2, 0, Math.PI * 2);
       } else if (projection.headingDirection === 'right') {
-        ctx.arc(Math.min(width - 8, x0 + bw + 11), cy, 3.6, 0, Math.PI * 2);
+        ctx.arc(Math.min(width - 8, x0 + bw + 10), cy, 3.2, 0, Math.PI * 2);
       } else {
-        ctx.arc(cx, Math.max(8, y0 - 11), 3.2, 0, Math.PI * 2);
+        ctx.arc(cx, Math.max(8, y0 - 10), 2.8, 0, Math.PI * 2);
       }
       ctx.fill();
     }
   }, [accentColor, canvasSize, projection, target.isObject, zoom]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden border-r border-slate-800 last:border-r-0 bg-slate-950">
-      <div className="flex items-center justify-between border-b border-slate-800/90 bg-slate-900/90 px-2.5 py-1 text-[11px]">
-        <div className="flex items-center gap-1.5">
-          <Maximize2 className="h-3 w-3 text-slate-400" />
-          <span className="font-semibold text-slate-200">{title}</span>
+    <div
+      className={`studio-panel flex h-full flex-col overflow-hidden transition-colors ${
+        target.isObject ? 'border-white/[0.09]' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-1.5 text-[11px]">
+        <div className="flex items-center gap-2">
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{
+              backgroundColor: target.isObject ? accentColor : '#6e7787',
+            }}
+          />
+          <span className="font-medium text-[#edf0f5]">{title}</span>
           {target.isObject && (
-            <span className="font-mono text-[10px] text-slate-400">
-              {projection.boxSpanU.toFixed(2)}×{projection.boxSpanV.toFixed(2)}m
+            <span className="text-[10px] text-[#7c8596] tabular-nums">
+              {projection.boxSpanU.toFixed(2)} × {projection.boxSpanV.toFixed(2)} m
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
+
+        <div className="flex items-center gap-1.5 text-[10px] text-[#6e7787] tabular-nums">
           <span>
-            {projection.axisU.split(' ')[0]} / {projection.axisV.split(' ')[0]}
+            {projection.axisU.split(' ')[0]} · {projection.axisV.split(' ')[0]}
           </span>
           {zoom !== 1 && (
             <button
               type="button"
               onClick={() => setZoom(1)}
-              title="Reset ortho zoom"
-              className="rounded p-0.5 text-slate-300 hover:bg-slate-800"
+              title="Reset zoom"
+              className="rounded p-0.5 text-[#9ca4b3] transition-colors hover:bg-white/[0.08] hover:text-[#edf0f5]"
             >
               <RotateCcw className="h-2.5 w-2.5" />
             </button>
@@ -189,8 +200,8 @@ function OrthoCanvasPane({
       >
         <canvas ref={canvasRef} className="block h-full w-full" />
         {!target.isObject && (
-          <div className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] text-slate-400">
-            Ego slab · select a cuboid to lock ortho views
+          <div className="pointer-events-none absolute bottom-2 left-2.5 rounded-md bg-[#13161c]/80 px-2 py-0.5 text-[10px] text-[#7c8596] backdrop-blur-sm">
+            Select an object to frame tightly
           </div>
         )}
       </div>
@@ -226,12 +237,12 @@ export function OrthoViewsStrip({
     };
   }, [selectedCuboid]);
 
-  const accent = selectedCuboid ? colorForClass(selectedCuboid.label) : '#4ade80';
+  const accent = selectedCuboid ? colorForClass(selectedCuboid.label) : '#4ec990';
 
   return (
     <section
       aria-label="Orthographic views"
-      className="grid h-48 shrink-0 grid-cols-3 border-t border-slate-800 bg-slate-950"
+      className="grid h-48 shrink-0 grid-cols-3 gap-2"
     >
       <OrthoCanvasPane
         title="Top"

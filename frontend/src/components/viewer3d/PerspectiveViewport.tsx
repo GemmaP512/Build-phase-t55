@@ -173,12 +173,12 @@ export function PerspectiveViewport({
   );
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#05070a] select-none">
+    <div className="relative h-full w-full overflow-hidden bg-[#080a0e] select-none">
       <Canvas
         camera={{ position: [-9.5, 11.5, 8.5], fov: 50, near: 0.2, far: 300 }}
         onPointerMissed={() => onSelectTrack(null)}
       >
-        <color attach="background" args={['#05070a']} />
+        <color attach="background" args={['#080a0e']} />
         {showGridAndAxes && <EgoReferenceGuides />}
         {pointsXyzi && pointsXyzi.length >= 4 && (
           <PointCloudLayer
@@ -204,34 +204,35 @@ export function PerspectiveViewport({
         />
       </Canvas>
 
-      {/* Coordinate triad legend */}
-      <div className="pointer-events-none absolute top-2.5 left-3 flex items-center gap-3 rounded border border-slate-800/90 bg-slate-950/80 px-2.5 py-1 font-mono text-[11px] text-slate-300">
-        <span className="font-semibold text-slate-100">Perspective 3D</span>
-        <span className="text-slate-600">|</span>
-        <span>
-          <strong className="text-red-400">+X</strong> right
+      {/* Coordinate triad pill */}
+      <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2.5 rounded-lg border border-white/[0.08] bg-[#13161c]/80 px-2.5 py-1 text-[11px] text-[#9ca4b3] backdrop-blur-md">
+        <span className="font-medium text-[#edf0f5]">Perspective</span>
+        <span className="h-3 w-px bg-white/[0.1]" />
+        <span className="tabular-nums">
+          <strong className="font-medium text-rose-400/90">+X</strong> right
         </span>
-        <span>
-          <strong className="text-emerald-400">+Y</strong> fwd
+        <span className="tabular-nums">
+          <strong className="font-medium text-emerald-400/90">+Y</strong> fwd
         </span>
-        <span>
-          <strong className="text-sky-400">+Z</strong> up
+        <span className="tabular-nums">
+          <strong className="font-medium text-[#7aa6f7]">+Z</strong> up
         </span>
       </div>
 
-      {/* Honest provenance watermark directly inside the 3D canvas */}
+      {/* Subtle, honest provenance watermark inside the 3D viewport */}
       {provenance === 'mock' && (
         <div
           aria-label="Mock data watermark"
-          className="pointer-events-none absolute right-3 bottom-2.5 rounded border border-amber-500/45 bg-amber-950/75 px-2.5 py-1 font-mono text-[11px] font-medium tracking-wide text-amber-200"
+          className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg border border-[#e2a856]/25 bg-[#13161c]/80 px-2.5 py-1 text-[11px] font-medium text-[#e6b973] backdrop-blur-md"
         >
-          MOCK DATA · SYNTHETIC LIDAR SWEEP
+          <span className="h-1.5 w-1.5 rounded-full bg-[#e2a856]" />
+          Mock preview · synthetic sweep
         </div>
       )}
 
-      {/* Subtle Orbit/Pan/Zoom mouse hint */}
-      <div className="pointer-events-none absolute bottom-2.5 left-3 rounded bg-slate-950/75 px-2 py-0.5 text-[11px] text-slate-400">
-        Left drag: orbit · Right drag: pan · Wheel: zoom · Click box: inspect
+      {/* Quiet interaction hint */}
+      <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-[#13161c]/70 px-2.5 py-1 text-[11px] text-[#7c8596] backdrop-blur-sm">
+        Drag to orbit · Right-drag to pan · Scroll to zoom · Click box to inspect
       </div>
     </div>
   );

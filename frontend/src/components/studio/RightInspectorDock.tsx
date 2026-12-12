@@ -1,12 +1,13 @@
 import {
   AlertTriangle,
+  ChevronRight,
   Crosshair,
   Eye,
   EyeOff,
   Play,
   Sliders,
 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { ApiAdapterMode } from '../../api/lidarApi';
 import type { ColorByMode } from '../viewer3d/CuboidLayer';
 import {
@@ -109,6 +110,8 @@ export function RightInspectorDock({
   onSetShowBorders,
   onSetShowGridAndAxes,
 }: RightInspectorDockProps) {
+  const [showTechDetails, setShowTechDetails] = useState(false);
+
   const availableLabels = useMemo(() => {
     const set = new Set<string>();
     for (const c of activeCuboids) set.add(c.label);
@@ -152,48 +155,187 @@ export function RightInspectorDock({
     activeCuboids.length > 0 &&
     activeCuboids.every((c) => hiddenTrackIds.has(c.trackId));
 
+  const selectedDataset = datasets.find((d) => d.id === selectedDatasetId);
+
   return (
     <aside
       aria-label="Object inspector and run configuration"
-      className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-900 text-xs"
+      className="studio-panel flex w-84 shrink-0 flex-col overflow-hidden text-xs"
     >
-      {/* Top tab switcher */}
-      <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/60">
-        {(
-          [
-            ['objects', `Objects (${activeCuboids.length})`],
-            ['run', 'Run & Data'],
-            ['appearance', 'Appearance'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => onSetTab(key)}
-            className={`border-b-2 py-2 text-center font-medium transition-colors ${
-              tab === key
-                ? 'border-sky-400 bg-slate-900 text-sky-200'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Segmented pill tab bar */}
+      <div className="p-2.5 pb-2">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0c0e12] p-1 border border-white/[0.06]">
+          {(
+            [
+              ['objects', `Objects (${activeCuboids.length})`],
+              ['run', 'Run'],
+              ['appearance', 'Display'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onSetTab(key)}
+              className={`rounded-md py-1.5 text-center text-[11px] font-medium transition-all ${
+                tab === key
+                  ? 'bg-[#232834] text-[#edf0f5] shadow-sm'
+                  : 'text-[#8791a3] hover:text-[#edf0f5]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {tab === 'objects' && (
         <div className="flex flex-1 flex-col overflow-hidden">
-          {/* Filter / Sort bar */}
-          <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 px-2.5 py-2">
+          {/* Selected cuboid card */}
+          {selectedCuboid && (
+            <div className="px-2.5 pb-2.5">
+              <div className="studio-card p-3 space-y-3 border-[#5b8def]/25 bg-[#191f2b]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor:
+                          colorBy === 'track'
+                            ? colorForTrack(selectedCuboid.trackId)
+                            : colorForClass(selectedCuboid.label),
+                      }}
+                    />
+                    <span className="truncate text-[13px] font-semibold text-[#edf0f5]">
+                      {selectedCuboid.label}
+                    </span>
+                    <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#9ca4b3] tabular-nums">
+                      {selectedCuboid.trackId}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onFocusSelected}
+                    title="Center 3D camera on this object (F)"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#5b8def]/15 px-2 py-1 text-[11px] font-medium text-[#8fb4ff] transition-colors hover:bg-[#5b8def]/25"
+                  >
+                    <Crosshair className="h-3 w-3" />
+                    Focus
+                  </button>
+                </div>
+
+                {/* Clean 3-up dimension tiles */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['Length', selectedCuboid.size[0]],
+                      ['Width', selectedCuboid.size[1]],
+                      ['Height', selectedCuboid.size[2]],
+                    ] as const
+                  ).map(([dim, val]) => (
+                    <div
+                      key={dim}
+                      className="rounded-lg bg-[#0f1218] border border-white/[0.05] px-2.5 py-1.5"
+                    >
+                      <div className="text-[10px] text-[#6e7787]">{dim}</div>
+                      <div className="mt-0.5 text-xs font-medium text-[#edf0f5] tabular-nums">
+                        {val.toFixed(2)} m
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Human-readable quick metrics */}
+                <div className="grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
+                  <div>
+                    <div className="text-[10px] text-[#6e7787]">Distance</div>
+                    <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                      {Math.hypot(
+                        selectedCuboid.position[0],
+                        selectedCuboid.position[1]
+                      ).toFixed(1)}{' '}
+                      m
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#6e7787]">Heading</div>
+                    <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                      {((selectedCuboid.yaw * 180) / Math.PI).toFixed(1)}°
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#6e7787]">Points inside</div>
+                    <div className="mt-0.5 font-medium text-[#6dd6a5] tabular-nums">
+                      {enclosedPointCount ?? '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedCuboid.note && (
+                  <div className="rounded-lg border border-[#e2a856]/25 bg-[#e2a856]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#e6b973]">
+                    {selectedCuboid.note}
+                  </div>
+                )}
+
+                {/* Collapsible technical metadata */}
+                <div className="border-t border-white/[0.06] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTechDetails((v) => !v)}
+                    className="flex w-full items-center justify-between text-[11px] text-[#8791a3] hover:text-[#edf0f5]"
+                  >
+                    <span>Technical details</span>
+                    <ChevronRight
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        showTechDetails ? 'rotate-90' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {showTechDetails && (
+                    <div className="mt-2 space-y-1.5 rounded-lg bg-[#0f1218] p-2.5 text-[11px] text-[#9ca4b3] tabular-nums">
+                      <div className="flex justify-between">
+                        <span className="text-[#6e7787]">Centre (X, Y, Z)</span>
+                        <span className="text-[#d8dee9]">
+                          {selectedCuboid.position[0].toFixed(2)},{' '}
+                          {selectedCuboid.position[1].toFixed(2)},{' '}
+                          {selectedCuboid.position[2].toFixed(2)} m
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#6e7787]">Yaw (rad)</span>
+                        <span className="text-[#d8dee9]">
+                          {selectedCuboid.yaw.toFixed(3)} rad
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#6e7787]">Source / Track</span>
+                        <span className="text-[#d8dee9]">
+                          {selectedCuboid.source} ·{' '}
+                          {selectedTrackMeta?.dense ? 'dense' : 'sparse'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#6e7787]">Confidence score</span>
+                        <span className="text-[#8791a3]">Not provided by lidar3d</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Filter & sort bar */}
+          <div className="flex items-center gap-1.5 border-y border-white/[0.06] px-2.5 py-2">
             <select
               aria-label="Filter objects by class"
               value={objectFilterLabel}
               onChange={(e) => onSetObjectFilterLabel(e.target.value)}
-              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-[11px] text-slate-200"
+              className="studio-input flex-1 px-2 py-1 text-[11px]"
             >
               {availableLabels.map((lab) => (
                 <option key={lab} value={lab}>
-                  {lab === 'ALL' ? 'All labels' : lab}
+                  {lab === 'ALL' ? 'All classes' : lab}
                 </option>
               ))}
             </select>
@@ -204,18 +346,18 @@ export function RightInspectorDock({
               onChange={(e) =>
                 onSetObjectSort(e.target.value as 'id' | 'label' | 'distance')
               }
-              className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-[11px] text-slate-200"
+              className="studio-input flex-1 px-2 py-1 text-[11px]"
             >
-              <option value="id">Sort: Track ID</option>
-              <option value="label">Sort: Label</option>
-              <option value="distance">Sort: Range (m)</option>
+              <option value="id">Sort by ID</option>
+              <option value="label">Sort by class</option>
+              <option value="distance">Sort by distance</option>
             </select>
 
             <button
               type="button"
               onClick={() => onSetAllHidden(!allHidden)}
-              title={allHidden ? 'Show all tracks' : 'Hide all tracks'}
-              className="rounded border border-slate-700 bg-slate-950 p-1 text-slate-300 hover:bg-slate-800"
+              title={allHidden ? 'Show all objects' : 'Hide all objects'}
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0c0e12] text-[#9ca4b3] transition-colors hover:bg-white/[0.06] hover:text-[#edf0f5]"
             >
               {allHidden ? (
                 <EyeOff className="h-3.5 w-3.5" />
@@ -226,127 +368,25 @@ export function RightInspectorDock({
           </div>
 
           {sparseGapTrackIds.length > 0 && (
-            <div className="flex items-start gap-1.5 border-b border-amber-500/30 bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-200">
+            <div className="mx-2.5 mt-2 flex items-start gap-2 rounded-lg border border-[#e2a856]/25 bg-[#e2a856]/10 px-2.5 py-2 text-[11px] text-[#e6b973]">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                Sparse keyframes on {sparseGapTrackIds.join(', ')}: intermediate
-                interpolation is not fabricated in MVP.
+                Sparse keyframes on {sparseGapTrackIds.join(', ')}. Intermediate
+                frames are not interpolated automatically.
               </span>
             </div>
           )}
 
-          {/* Selected cuboid deep-inspection card (CVAT Standard 3D card style) */}
-          {selectedCuboid && (
-            <div className="border-b border-sky-500/40 bg-sky-950/30 p-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full"
-                    style={{
-                      backgroundColor:
-                        colorBy === 'track'
-                          ? colorForTrack(selectedCuboid.trackId)
-                          : colorForClass(selectedCuboid.label),
-                    }}
-                  />
-                  <span className="font-semibold text-sky-100">
-                    {selectedCuboid.label}
-                  </span>
-                  <span className="rounded bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
-                    {selectedCuboid.trackId}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onFocusSelected}
-                  title="Center 3D camera on this cuboid"
-                  className="flex items-center gap-1 rounded border border-sky-500/40 bg-sky-900/40 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-800/60"
-                >
-                  <Crosshair className="h-3 w-3" />
-                  Focus
-                </button>
-              </div>
-
-              {/* L / W / H full extents row (mirrors CVAT cuboid details) */}
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5 font-mono text-[11px]">
-                {(
-                  [
-                    ['L', selectedCuboid.size[0]],
-                    ['W', selectedCuboid.size[1]],
-                    ['H', selectedCuboid.size[2]],
-                  ] as const
-                ).map(([dim, val]) => (
-                  <div
-                    key={dim}
-                    className="rounded border border-slate-800 bg-slate-950/90 px-2 py-1"
-                  >
-                    <span className="text-slate-400">{dim}: </span>
-                    <span className="text-slate-100">{val.toFixed(2)}m</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 font-mono text-[10px] text-slate-300">
-                <div>
-                  Centre:{' '}
-                  <span className="text-slate-100">
-                    ({selectedCuboid.position[0].toFixed(2)},{' '}
-                    {selectedCuboid.position[1].toFixed(2)},{' '}
-                    {selectedCuboid.position[2].toFixed(2)})
-                  </span>
-                </div>
-                <div>
-                  Range:{' '}
-                  <span className="text-slate-100">
-                    {Math.hypot(
-                      selectedCuboid.position[0],
-                      selectedCuboid.position[1]
-                    ).toFixed(1)}{' '}
-                    m
-                  </span>
-                </div>
-                <div>
-                  Yaw:{' '}
-                  <span className="text-slate-100">
-                    {selectedCuboid.yaw.toFixed(3)} rad (
-                    {((selectedCuboid.yaw * 180) / Math.PI).toFixed(1)}°)
-                  </span>
-                </div>
-                <div>
-                  Points in box:{' '}
-                  <span className="text-emerald-300 font-semibold">
-                    {enclosedPointCount ?? '—'}
-                  </span>
-                </div>
-                <div>
-                  Source: <span className="text-slate-100">{selectedCuboid.source}</span>
-                </div>
-                <div>
-                  Track:{' '}
-                  <span className="text-slate-100">
-                    {selectedTrackMeta?.dense ? 'dense' : 'sparse'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-2 rounded bg-slate-950/75 px-2 py-1 text-[10px] text-slate-400">
-                Confidence score: <strong className="text-slate-300">unavailable</strong>{' '}
-                (default <code>lidar3d</code> emits no track score)
-              </div>
-
-              {selectedCuboid.note && (
-                <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-950/50 px-2 py-1 text-[10px] text-amber-200">
-                  {selectedCuboid.note}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Object list */}
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-800/70">
+          <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {sortedCuboids.length === 0 ? (
-              <div className="p-5 text-center text-slate-400">
-                No active 3D cuboids on this frame.
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] py-10 px-4 text-center">
+                <p className="text-xs font-medium text-[#9ca4b3]">
+                  No objects in this frame
+                </p>
+                <p className="mt-1 text-[11px] text-[#6e7787]">
+                  Step to another frame or clear your class filter.
+                </p>
               </div>
             ) : (
               sortedCuboids.map((cuboid) => {
@@ -362,27 +402,28 @@ export function RightInspectorDock({
                   <div
                     key={cuboid.id}
                     onClick={() => onSelectTrack(cuboid.trackId)}
-                    className={`flex cursor-pointer items-center justify-between px-3 py-2 transition-colors ${
+                    className={`group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 transition-colors ${
                       isSelected
-                        ? 'bg-sky-500/15 text-sky-100'
-                        : 'hover:bg-slate-800/60 text-slate-200'
-                    }`}
+                        ? 'bg-[#5b8def]/15 ring-1 ring-inset ring-[#5b8def]/35'
+                        : 'hover:bg-white/[0.045]'
+                    } ${isHidden ? 'opacity-45' : ''}`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span
-                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: swatch }}
                         />
-                        <span className="font-medium truncate">{cuboid.label}</span>
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="truncate text-xs font-medium text-[#edf0f5]">
+                          {cuboid.label}
+                        </span>
+                        <span className="text-[11px] text-[#6e7787] tabular-nums">
                           {cuboid.trackId}
                         </span>
                       </div>
-                      <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                        {cuboid.size[0].toFixed(1)}×{cuboid.size[1].toFixed(1)}×
-                        {cuboid.size[2].toFixed(1)}m · {dist.toFixed(1)}m ·{' '}
-                        {((cuboid.yaw * 180) / Math.PI).toFixed(0)}°
+                      <div className="mt-0.5 pl-4.5 text-[11px] text-[#8791a3] tabular-nums">
+                        {cuboid.size[0].toFixed(1)} × {cuboid.size[1].toFixed(1)} ×{' '}
+                        {cuboid.size[2].toFixed(1)} m · {dist.toFixed(1)} m away
                       </div>
                     </div>
 
@@ -392,11 +433,11 @@ export function RightInspectorDock({
                         e.stopPropagation();
                         onToggleTrackHidden(cuboid.trackId);
                       }}
-                      title={isHidden ? 'Show cuboid' : 'Hide cuboid'}
-                      className="ml-2 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                      title={isHidden ? 'Show object' : 'Hide object'}
+                      className="ml-2 rounded-md p-1.5 text-[#6e7787] transition-colors hover:bg-white/[0.08] hover:text-[#edf0f5]"
                     >
                       {isHidden ? (
-                        <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+                        <EyeOff className="h-3.5 w-3.5" />
                       ) : (
                         <Eye className="h-3.5 w-3.5" />
                       )}
@@ -410,45 +451,51 @@ export function RightInspectorDock({
       )}
 
       {tab === 'run' && (
-        <div className="flex-1 space-y-4 overflow-y-auto p-3">
-          <div>
+        <div className="flex-1 space-y-3 overflow-y-auto p-3">
+          {/* Dataset card */}
+          <div className="studio-card p-3 space-y-2">
             <label
               htmlFor="dataset-select"
-              className="block text-[11px] font-medium text-slate-300"
+              className="block text-[11px] font-medium text-[#c5ccd9]"
             >
-              Point-cloud dataset ({apiMode === 'mock' ? 'Synthetic' : 'Local allowlist'})
+              Point-cloud dataset
             </label>
             <select
               id="dataset-select"
               value={selectedDatasetId}
               onChange={(e) => onSelectDataset(e.target.value)}
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+              className="studio-input w-full px-2.5 py-1.5 text-xs"
             >
               {datasets.length === 0 && (
-                <option value="">No datasets available</option>
+                <option value="">
+                  {apiMode === 'real'
+                    ? 'No local datasets found (start backend)'
+                    : 'No datasets available'}
+                </option>
               )}
               {datasets.map((ds) => (
                 <option key={ds.id} value={ds.id}>
-                  {ds.name} ({ds.frameCount}f · {ds.provenance})
+                  {ds.name} ({ds.frameCount} frames)
                 </option>
               ))}
             </select>
-            {datasets.find((d) => d.id === selectedDatasetId)?.description && (
-              <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-                {datasets.find((d) => d.id === selectedDatasetId)?.description}
+            {selectedDataset?.description && (
+              <p className="text-[11px] leading-relaxed text-[#8791a3]">
+                {selectedDataset.description}
               </p>
             )}
           </div>
 
-          <div className="space-y-2.5 rounded border border-slate-800 bg-slate-950/70 p-2.5">
-            <div className="flex items-center gap-1.5 font-medium text-slate-200">
-              <Sliders className="h-3.5 w-3.5 text-sky-400" />
-              <span>lidar3d options</span>
+          {/* Options card */}
+          <div className="studio-card p-3 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#edf0f5]">
+              <Sliders className="h-3.5 w-3.5 text-[#8fb4ff]" />
+              <span>Detection settings</span>
             </div>
 
-            <div className="flex items-center justify-between">
-              <label htmlFor="min-boxes" className="text-[11px] text-slate-300">
-                Min boxes per track (<code>--lidar-min-boxes</code>)
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="min-boxes" className="text-[11px] text-[#9ca4b3]">
+                Min detections per track
               </label>
               <input
                 id="min-boxes"
@@ -461,20 +508,20 @@ export function RightInspectorDock({
                     lidarMinBoxes: Math.max(1, Number(e.target.value) || 3),
                   })
                 }
-                className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-right font-mono text-xs"
+                className="studio-input w-16 px-2 py-1 text-right text-xs tabular-nums"
               />
             </div>
 
-            <div className="flex items-center justify-between">
-              <label htmlFor="frame-limit" className="text-[11px] text-slate-300">
-                Frame limit (<code>--limit</code>, blank = all)
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="frame-limit" className="text-[11px] text-[#9ca4b3]">
+                Frame limit
               </label>
               <input
                 id="frame-limit"
                 type="number"
                 min={1}
                 max={500}
-                placeholder="all"
+                placeholder="All"
                 value={runOptions.limit ?? ''}
                 onChange={(e) => {
                   const raw = e.target.value.trim();
@@ -482,19 +529,19 @@ export function RightInspectorDock({
                     limit: raw ? Math.max(1, Number(raw)) : undefined,
                   });
                 }}
-                className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-right font-mono text-xs"
+                className="studio-input w-16 px-2 py-1 text-right text-xs tabular-nums"
               />
             </div>
 
-            <label className="flex items-center justify-between pt-1 text-[11px] text-slate-300">
-              <span>PointPillars second-opinion judge</span>
+            <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[#9ca4b3] cursor-pointer">
+              <span>PointPillars second-opinion check</span>
               <input
                 type="checkbox"
                 checked={runOptions.lidarJudge}
                 onChange={(e) =>
                   onUpdateRunOptions({ lidarJudge: e.target.checked })
                 }
-                className="accent-sky-400"
+                className="h-3.5 w-3.5 rounded accent-[#5b8def]"
               />
             </label>
           </div>
@@ -507,172 +554,188 @@ export function RightInspectorDock({
               runState === 'queued' ||
               !selectedDatasetId
             }
-            className="flex w-full items-center justify-center gap-1.5 rounded bg-sky-600 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-45"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5b8def] py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#6f9cf4] disabled:opacity-40"
           >
             <Play className="h-3.5 w-3.5" />
-            {runState === 'running' ? 'Dry-run in progress...' : 'Start Dry-Run'}
+            {runState === 'running' ? 'Running dry-run…' : 'Start Dry-Run'}
           </button>
 
           {result && (
-            <div className="rounded border border-slate-800 bg-slate-950/70 p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-slate-300">Track totals</span>
-                <span className="font-mono text-[10px] text-slate-400">
-                  provenance: {result.provenance}
+            <div className="studio-card p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[#edf0f5]">
+                  Track summary
+                </span>
+                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-[#9ca4b3]">
+                  {result.provenance === 'mock' ? 'Synthetic' : 'Real engine'}
                 </span>
               </div>
-              {Object.entries(result.totals).map(([cls, count]) => (
-                <div
-                  key={cls}
-                  className="flex items-center justify-between font-mono text-[11px]"
-                >
-                  <span className="text-slate-300">{cls}</span>
-                  <span className="text-slate-100">{count}</span>
-                </div>
-              ))}
+              <div className="space-y-1.5 pt-0.5">
+                {Object.entries(result.totals).map(([cls, count]) => (
+                  <div
+                    key={cls}
+                    className="flex items-center justify-between text-[11px] tabular-nums"
+                  >
+                    <div className="flex items-center gap-2 text-[#c5ccd9]">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: colorForClass(cls) }}
+                      />
+                      <span>{cls}</span>
+                    </div>
+                    <span className="font-medium text-[#edf0f5]">{count}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          <div className="rounded border border-slate-800/80 bg-slate-950/50 p-2.5 text-[11px] leading-relaxed text-slate-400">
-            <strong>Contract note:</strong> Shared types are{' '}
-            <code>provisional-0.1</code> pending Developer B’s{' '}
-            <code>docs/API_CONTRACT.md</code>. Real runs show indeterminate
-            progress and live worker logs rather than fabricated percentages.
-          </div>
+          <p className="px-1 text-[11px] leading-relaxed text-[#6e7787]">
+            Dry-runs preview tracks locally without writing to CVAT. API schemas
+            are provisional until the backend contract is finalized.
+          </p>
         </div>
       )}
 
       {tab === 'appearance' && (
-        <div className="flex-1 space-y-4 overflow-y-auto p-3">
-          <div>
-            <div className="mb-1.5 text-[11px] font-medium text-slate-300">
-              Color cuboids by
+        <div className="flex-1 space-y-3 overflow-y-auto p-3">
+          <div className="studio-card p-3 space-y-3">
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-[#c5ccd9]">
+                Color boxes by
+              </div>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0c0e12] p-1 border border-white/[0.06]">
+                {(['label', 'track'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onSetColorBy(mode)}
+                    className={`rounded-md py-1 text-[11px] font-medium capitalize transition-all ${
+                      colorBy === mode
+                        ? 'bg-[#232834] text-[#edf0f5] shadow-sm'
+                        : 'text-[#8791a3] hover:text-[#edf0f5]'
+                    }`}
+                  >
+                    {mode === 'label' ? 'Class' : 'Track ID'}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['label', 'track'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => onSetColorBy(mode)}
-                  className={`rounded border py-1.5 text-xs font-medium capitalize ${
-                    colorBy === mode
-                      ? 'border-sky-500/60 bg-sky-950/70 text-sky-200'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
+
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-[#c5ccd9]">
+                Point cloud shading
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0c0e12] p-1 border border-white/[0.06]">
+                {(
+                  [
+                    ['height', 'Height'],
+                    ['intensity', 'Intensity'],
+                    ['flat', 'Neutral'],
+                  ] as const
+                ).map(([mode, title]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onSetPointColorMode(mode)}
+                    className={`rounded-md py-1 text-[11px] font-medium transition-all ${
+                      pointColorMode === mode
+                        ? 'bg-[#232834] text-[#edf0f5] shadow-sm'
+                        : 'text-[#8791a3] hover:text-[#edf0f5]'
+                    }`}
+                  >
+                    {title}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div>
-            <div className="mb-1.5 text-[11px] font-medium text-slate-300">
-              Color LiDAR points by
+          <div className="studio-card p-3 space-y-3.5">
+            <div>
+              <div className="flex justify-between text-[11px] text-[#c5ccd9]">
+                <span>Point size</span>
+                <span className="text-[#8791a3] tabular-nums">
+                  {pointSize.toFixed(1)} px
+                </span>
+              </div>
+              <input
+                aria-label="Point size"
+                type="range"
+                min={1}
+                max={5}
+                step={0.2}
+                value={pointSize}
+                onChange={(e) => onSetPointSize(Number(e.target.value))}
+                className="studio-range mt-1.5 w-full"
+              />
             </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  ['height', 'Height Z'],
-                  ['intensity', 'Intensity'],
-                  ['flat', 'Flat'],
-                ] as const
-              ).map(([mode, title]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => onSetPointColorMode(mode)}
-                  className={`rounded border py-1 text-[11px] font-medium ${
-                    pointColorMode === mode
-                      ? 'border-sky-500/60 bg-sky-950/70 text-sky-200'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {title}
-                </button>
-              ))}
+
+            <div>
+              <div className="flex justify-between text-[11px] text-[#c5ccd9]">
+                <span>Box fill opacity</span>
+                <span className="text-[#8791a3] tabular-nums">
+                  {Math.round(fillOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                aria-label="Box fill opacity"
+                type="range"
+                min={0}
+                max={0.6}
+                step={0.02}
+                value={fillOpacity}
+                onChange={(e) => onSetFillOpacity(Number(e.target.value))}
+                className="studio-range mt-1.5 w-full"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11px] text-[#c5ccd9]">
+                <span>Selected box opacity</span>
+                <span className="text-[#8791a3] tabular-nums">
+                  {Math.round(selectedOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                aria-label="Selected box opacity"
+                type="range"
+                min={0.1}
+                max={0.75}
+                step={0.02}
+                value={selectedOpacity}
+                onChange={(e) => onSetSelectedOpacity(Number(e.target.value))}
+                className="studio-range mt-1.5 w-full"
+              />
             </div>
           </div>
 
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-300">
-              <span>Point size</span>
-              <span className="font-mono">{pointSize.toFixed(1)} px</span>
-            </div>
-            <input
-              aria-label="Point size"
-              type="range"
-              min={1}
-              max={5}
-              step={0.2}
-              value={pointSize}
-              onChange={(e) => onSetPointSize(Number(e.target.value))}
-              className="mt-1 w-full accent-sky-400"
-            />
-          </div>
-
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-300">
-              <span>Cuboid fill opacity</span>
-              <span className="font-mono">{Math.round(fillOpacity * 100)}%</span>
-            </div>
-            <input
-              aria-label="Cuboid fill opacity"
-              type="range"
-              min={0}
-              max={0.6}
-              step={0.02}
-              value={fillOpacity}
-              onChange={(e) => onSetFillOpacity(Number(e.target.value))}
-              className="mt-1 w-full accent-sky-400"
-            />
-          </div>
-
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-300">
-              <span>Selected cuboid opacity</span>
-              <span className="font-mono">
-                {Math.round(selectedOpacity * 100)}%
-              </span>
-            </div>
-            <input
-              aria-label="Selected cuboid opacity"
-              type="range"
-              min={0.1}
-              max={0.75}
-              step={0.02}
-              value={selectedOpacity}
-              onChange={(e) => onSetSelectedOpacity(Number(e.target.value))}
-              className="mt-1 w-full accent-sky-400"
-            />
-          </div>
-
-          <div className="space-y-2 border-t border-slate-800 pt-3 text-[11px] text-slate-300">
-            <label className="flex items-center justify-between">
-              <span>Outlined cuboid borders</span>
+          <div className="studio-card p-3 space-y-2.5 text-[11px] text-[#c5ccd9]">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span>Box outlines</span>
               <input
                 type="checkbox"
                 checked={showBorders}
                 onChange={(e) => onSetShowBorders(e.target.checked)}
-                className="accent-sky-400"
+                className="h-3.5 w-3.5 accent-[#5b8def]"
               />
             </label>
-            <label className="flex items-center justify-between">
-              <span>Cuboid heading orientation</span>
+            <label className="flex items-center justify-between cursor-pointer">
+              <span>Heading direction arrow</span>
               <input
                 type="checkbox"
                 checked={showOrientation}
                 onChange={(e) => onSetShowOrientation(e.target.checked)}
-                className="accent-sky-400"
+                className="h-3.5 w-3.5 accent-[#5b8def]"
               />
             </label>
-            <label className="flex items-center justify-between">
-              <span>10/25/50m range rings & sensor axes</span>
+            <label className="flex items-center justify-between cursor-pointer">
+              <span>Range rings (10 / 25 / 50 m) & axes</span>
               <input
                 type="checkbox"
                 checked={showGridAndAxes}
                 onChange={(e) => onSetShowGridAndAxes(e.target.checked)}
-                className="accent-sky-400"
+                className="h-3.5 w-3.5 accent-[#5b8def]"
               />
             </label>
           </div>
