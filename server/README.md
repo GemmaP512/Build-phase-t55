@@ -59,3 +59,13 @@ Only expose to a trusted local machine. No CVAT requests, writes or camera calls
   by --run. A zero-track result is valid. Keep the terminal open and press
   Ctrl+C after completion. Logs from the engine are local to the terminal.
   No frontend is bundled. Real inference still needs validation on target hardware.
+
+### Khởi động trên Windows từ mã nguồn
+
+Cài Python 3.12 x64 có Tcl/Tk. Mở `server/Start_nuScenes.cmd` trong nhánh
+backend. Chương trình tạo môi trường riêng ở server/.venv, cài thư viện,
+cho chọn thư mục nuScenes và checkpoint, tải weights công khai còn thiếu
+từ OpenMMLab và chạy tối đa 4 keyframe. Chọn No ở hộp thoại checkpoint để
+dùng thư mục models hoặc bản công khai. Đọc trạng thái tại
+http://127.0.0.1:8712/api/runs/current và mở URL Result in trên màn hình.
+Bản trong repo dùng trực tiếp mã nguồn hiện tại, không cần gói M1/M2.

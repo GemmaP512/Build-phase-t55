@@ -24,3 +24,10 @@
 - Next run server.real --run against owner-local nuScenes and pinned weights.
   Record device, digest, memory, elapsed time, box alignment and track count.
   Coordinate API provenance and dataset ID with A before frontend integration.
+
+## Windows launcher from source
+
+B, feat/backend-integration, after ada3e62. Added server/Start_nuScenes.cmd,
+server/Start_nuScenes.py and server/.gitignore, updated server/README.md.
+The launcher uses this checkout directly. Python compilation and all 18 tests
+passed on Linux. Windows execution and real inference still pending.
