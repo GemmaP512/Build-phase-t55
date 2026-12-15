@@ -1,4 +1,4 @@
-"""Run python -m server.import_bevfusion path/to/scene-0103_bevfusion.json."""
+"""Run python -m server.import_bevfusion path/to/scene-0103_bevfusion.json [output.json]."""
 import json
 import sys
 from pathlib import Path
@@ -11,7 +11,26 @@ from .smart_fit import fit_box
 RUN = "scene-0103-bevfusion-e1222505"
 
 
-def convert(source):
+def close_track(track, count):
+    """Append CVAT's outside marker to a track that ends before the last frame.
+
+    Same rule as cvatkit.close_track: CVAT keeps showing a track's last box for
+    the rest of the task unless an outside copy follows it on the next frame.
+    The copy keeps the last box's geometry and the track score, but no frame
+    score or point fit, because nothing was detected on that frame.
+    """
+    keys = track["keyframes"]
+    last = keys[-1]
+    if last["outside"] or last["frame"] >= count - 1:
+        return track
+    i = last["frame"] + 1
+    geom = {k: v for k, v in last["geom"].items() if k not in ("confidence", "fit")}
+    geom.update(id=f'{track["id"]}-f{i}', frame=i, outside=True, sourceKeyframe=True)
+    keys.append(dict(frame=i, outside=True, geom=geom))
+    return track
+
+
+def convert(source, target=None):
     data = json.loads(source.read_text(encoding="utf-8-sig"))
     frames = json.loads((ROOT.parents[1]/"src/lib/scene0103.json").read_text())
     refs = json.loads((ROOT/"reference.json").read_text())
@@ -48,12 +67,17 @@ def convert(source):
             if fit:
                 geom["fit"] = fit
             keys.append(dict(frame=i, outside=False, geom=geom))
+    for track in tracks.values():
+        close_track(track, len(frames))
     output = dict(task="lidar3d", frames=frames, tracks=list(tracks.values()), totals=dict(tracks=len(tracks)),
                   model=dict(name="BEVFusion", tool=data["tool"]), runId=RUN, version="0.1", provenance="real")
-    (ROOT/"annotations.json").write_text(json.dumps(output, separators=(",", ":"), allow_nan=False))
-    print(len(tracks), "tracks", sum(len(t["keyframes"]) for t in tracks.values()), "cuboids")
+    Path(target or ROOT/"annotations.json").write_text(json.dumps(output, separators=(",", ":"), allow_nan=False))
+    keys = [k for t in tracks.values() for k in t["keyframes"]]
+    print(len(tracks), "tracks", sum(not k["outside"] for k in keys), "cuboids",
+          sum(k["outside"] for k in keys), "outside markers")
 
 
 if __name__ == "__main__":
-    convert(Path(sys.argv[1]))
-    evaluate()
+    convert(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else None)
+    if len(sys.argv) == 2:
+        evaluate()

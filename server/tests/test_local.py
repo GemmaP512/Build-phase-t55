@@ -88,7 +88,26 @@ class Local(TestCase):
                 patch.object(lidar3d, "detect", return_value=[box]) as detect:
             result = local.infer(self.job, self.root)
             self.assertEqual(result["tracks"][0]["label"], "Car")
+            self.assertEqual(result["tracks"][0]["keyframes"][0]["geom"]["confidence"], .99)
             self.assertEqual(validate_real(self.job, result, self.root), [self.data[:16]])
+            geom = result["tracks"][0]["keyframes"][0]["geom"]
+            for bad in (1.5, -.1, float("nan"), True, "0.9"):
+                with self.subTest(confidence=bad), self.assertRaises(ValueError):
+                    geom["confidence"] = bad
+                    validate_real(self.job, result, self.root)
+            geom.pop("confidence")
+            with self.assertRaises(ValueError):
+                validate_real(self.job, result, self.root)
+            geom.update(confidence=None, fit=dict(position=[2., 4., 1.], size=[4., 2., 2.], yaw=.4))
+            validate_real(self.job, result, self.root)
+            for bad in (dict(position=[2., 4.], size=[4., 2., 2.], yaw=.4),
+                        dict(position=[2., 4., 1.], size=[4., 0., 2.], yaw=.4),
+                        dict(position=[2., 4., 1.], size=[4., 2., 2.], yaw=float("inf")),
+                        dict(position=[2., 4., 1.], size=[4., 2., 2.]), [2., 4., 1.]):
+                with self.subTest(fit=bad), self.assertRaises(ValueError):
+                    geom["fit"] = bad
+                    validate_real(self.job, result, self.root)
+            geom.pop("fit")
             detect.return_value = []
             empty = local.infer(self.job, self.root)
             self.assertEqual(empty["tracks"], [])
@@ -119,3 +138,25 @@ class Local(TestCase):
             self.assertEqual(len(validate_real(self.job, result, self.root)), 4)
             self.assertEqual((cp.call_count, pp.call_count), (4, 4))
             self.assertTrue(result["model"]["judge"])
+
+    def test_scores_on_detected_and_filled_frames(self):
+        # The stub misses frame 1 (the tracker fills it) and frame 4 (the track closes).
+        for n in (1500000, 2000000, 2500000, 3000000):
+            (self.folder/f"log__LIDAR_TOP__{n}.pcd.bin").write_bytes(self.data)
+        self.config.update(local.select(self.root, 5))
+        torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
+        box = dict(label="car", score=.83, centre=(2.,4.,1.), size=(4.,2.,2.),
+                   yaw=.4, velocity=(0.,0.))
+        with patch.dict(sys.modules, {"cv2": Mock(), "torch": torch}), \
+                patch.object(local, "weights", return_value="abc"), \
+                patch.object(lidar3d, "load_model", return_value=object()), \
+                patch.object(lidar3d, "detect", side_effect=[[box], [], [box], [box], []]):
+            result = local.infer(self.job, self.root)
+        keys = result["tracks"][0]["keyframes"]
+        self.assertEqual([k["geom"].get("confidence") for k in keys], [.83, None, .83, .83, None])
+        self.assertEqual([k["outside"] for k in keys], [False]*4 + [True])
+        self.assertNotIn("confidence", keys[-1]["geom"])
+        self.assertEqual(len(validate_real(self.job, result, self.root)), 5)
+        keys[-1]["geom"]["confidence"] = .83
+        with self.assertRaises(ValueError):
+            validate_real(self.job, result, self.root)

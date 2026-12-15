@@ -46,7 +46,10 @@ def category(name):
         return 'Pedestrian'
     if name in ('vehicle.bicycle', 'vehicle.motorcycle'):
         return 'Two_wheels'
-    return {'vehicle.car':'Car','vehicle.truck':'Truck','vehicle.construction':'Construction_vehicle'}.get(name)
+    # nuScenes category names mapped to the tool's labels (track3d.LABELS).
+    return {'vehicle.car':'Car','vehicle.truck':'Truck','vehicle.construction':'Construction_vehicle',
+            'vehicle.bus.bendy':'Bus','vehicle.bus.rigid':'Bus','vehicle.trailer':'Trailer',
+            'movable_object.barrier':'Barrier'}.get(name)
 
 
 def evaluate():

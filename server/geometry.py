@@ -79,4 +79,31 @@ def validate_real(job, result, directory):
                     len(g["position"]) != 3 or min(g["size"]) <= 0 or
                     not all(math.isfinite(v) for v in g["size"]+g["position"]+[g["yaw"]])):
                 raise ValueError("Bad keyframe")
+            # Detector evidence: a score in [0, 1] on detected frames, None on
+            # filled ones, and an optional point fit. Outside markers carry neither.
+            if key["outside"]:
+                if "confidence" in g or "fit" in g:
+                    raise ValueError("Bad keyframe")
+            elif not (valid_score(g.get("confidence", "missing")) and
+                      ("fit" not in g or valid_fit(g["fit"]))):
+                raise ValueError("Bad keyframe")
     return blobs
+
+
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def finite(values, n):
+    return (isinstance(values, list) and len(values) == n and
+            all(number(v) and math.isfinite(v) for v in values))
+
+
+def valid_score(score):
+    return score is None or (number(score) and 0 <= score <= 1)
+
+
+def valid_fit(fit):
+    return (type(fit) is dict and set(fit) == {"position", "size", "yaw"} and
+            finite(fit["position"], 3) and finite(fit["size"], 3) and
+            min(fit["size"]) > 0 and finite([fit["yaw"]], 1))
