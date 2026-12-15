@@ -1,5 +1,5 @@
-import type { Footprint } from '../lib/cuboidEditing';
-import { demoAnnotationRun, loadDemoAnnotations, demoFrames, demoSceneId, loadDemoFrame } from '../lib/demoScene';
+import { reinterpolateAround, type Footprint } from '../lib/cuboidEditing';
+import { demoAnnotationRun, loadDemoAnnotations, demoFrames, demoModelLabel, demoSceneId, loadDemoFrame } from '../lib/demoScene';
 import { create } from 'zustand';
 import {
   getLidarApi,
@@ -225,7 +225,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     if (demo && start.runProgress?.runId === demoAnnotationRun && start.runProgress.state === 'done') return;
     const token = session;
     const pending: LidarRunProgress = { runId: demo ? demoAnnotationRun : '', datasetId: start.selectedDatasetId || demoSceneId,
-      provenance: 'real', indeterminate: true, state: 'queued', step: demo ? 'Loading BEVFusion prelabels…' : 'Connecting to model…', log: [] };
+      provenance: 'real', indeterminate: true, state: 'queued', step: demo ? 'Loading precomputed prelabels…' : 'Connecting to model…', log: [] };
     set({ runProgress: pending, showLogDrawer: true, errorBanner: null, isPlaying: false });
     try {
       if (!demo) {
@@ -242,7 +242,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       for (const track of output.tracks) totals[track.label] = (totals[track.label] ?? 0) + 1;
       set({ showLogDrawer: false, result: { ...output, tracks: [...current.tracks, ...output.tracks], totals },
         runProgress: { ...pending, state: 'done', indeterminate: false, log: [{ t: Date.now(),
-          line: `Loaded ${output.tracks.length} precomputed tracks from BEVFusion (fine-tuned LiDAR, e1222505) for 32 frames.` }] } });
+          line: `Loaded ${output.tracks.length} tracks precomputed by ${demoModelLabel} for frames 1-32 of scene-0103's 40 keyframes. No inference ran in the browser.` }] } });
     } catch (error) {
       if (token === session) set({ errorBanner: formatErr(error), runProgress: { ...pending, state: 'error' } });
     }
@@ -294,9 +294,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     if (get().lockedIds.includes(box.trackId)) return;
     const { result, currentFrameIndex, selectedTrackId } = get();
     if (!result || box.frame !== currentFrameIndex || box.trackId !== selectedTrackId) return;
+    // The edited box becomes a keyframe, and the CVAT-interpolated boxes between it and the
+    // track's neighbouring keyframes follow it (see reinterpolateAround).
     commit(box.trackId, { isPlaying: false, result: { ...result, tracks: result.tracks.map(track =>
-      track.id !== box.trackId ? track : { ...track, keyframes: track.keyframes.map(k =>
-        k.frame === box.frame ? { ...k, cuboid: { ...box, source: 'manual', confidence: undefined, trackConfidence: undefined, sourceKeyframe: undefined, fit: undefined } } : k) }) } }, gesture);
+      track.id !== box.trackId ? track : { ...track, keyframes: reinterpolateAround(track.keyframes.map(k =>
+        k.frame === box.frame ? { ...k, cuboid: { ...box, source: 'manual', confidence: undefined, trackConfidence: undefined, sourceKeyframe: undefined, fit: undefined } } : k), box.frame) }) } }, gesture);
   },
   deleteBox: () => {
     if (get().lockedIds.includes(get().selectedTrackId ?? '')) return;

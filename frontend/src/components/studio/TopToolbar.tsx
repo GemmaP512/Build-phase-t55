@@ -1,4 +1,5 @@
-import { demoAnnotationRun, demoSceneId } from '../../lib/demoScene';
+import { demoAnnotationRun, demoModelLabel, demoSceneId } from '../../lib/demoScene';
+import { AboutPanel } from './AboutPanel';
 import { useStudioStore } from '../../store/studioStore';
 import {
   ChevronLeft,
@@ -12,7 +13,7 @@ import {
   SkipForward,
   Sparkles,
 } from 'lucide-react';
-import type { ApiAdapterMode } from '../../api/lidarApi';
+import { localApiAvailable, type ApiAdapterMode } from '../../api/lidarApi';
 import type { LidarFrameMeta, Provenance, RunLifecycleState } from '../../types/lidar';
 
 interface TopToolbarProps {
@@ -53,6 +54,8 @@ export function TopToolbar({
   const maxFrame = Math.max(0, frames.length - 1);
   const currentMeta = frames[currentFrameIndex] ?? null;
   const isRunning = runState === 'running' || runState === 'queued';
+  // The static web deployment has no backend, so Local API mode is offered only where one can exist.
+  const showLocalApi = localApiAvailable() || apiMode === 'real';
 
   const navBtn =
     'flex h-7 w-7 items-center justify-center rounded-md text-[#9ca4b3] transition-colors hover:bg-white/[0.07] hover:text-[#edf0f5] disabled:opacity-30 disabled:hover:bg-transparent';
@@ -69,8 +72,8 @@ export function TopToolbar({
             <div className="text-[13px] font-semibold tracking-[-0.01em] text-[#edf0f5]">
               LiDAR Studio
             </div>
-            <div className="text-[11px] text-[#6e7787]">
-              {demo ? 'BEVFusion · fine-tuned' : 'auto-annotate · lidar3d'}
+            <div className="max-w-[26rem] truncate text-[11px] text-[#6e7787]" title={demo ? demoModelLabel : undefined}>
+              {demo ? demoModelLabel : 'auto-annotate · lidar3d'}
             </div>
           </div>
         </div>
@@ -97,8 +100,9 @@ export function TopToolbar({
           >
             Mock
           </button>
-          <button
+          {showLocalApi && <button
             type="button"
+            title="Needs the backend running on this machine"
             onClick={() => onChangeApiMode('real')}
             className={`rounded-md px-2.5 py-1 font-medium transition-all ${
               !localFile && apiMode === 'real'
@@ -107,7 +111,7 @@ export function TopToolbar({
             }`}
           >
             Local API
-          </button>
+          </button>}
         </div>
 
         {provenance === 'mock' ? (
@@ -125,7 +129,7 @@ export function TopToolbar({
             className="inline-flex items-center gap-1.5 rounded-full border border-[#4ec990]/25 bg-[#4ec990]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#6dd6a5]"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#4ec990]" />
-            {demo ? 'scene-0103 · 32 frames' : localFile ? 'Local file' : 'Local engine'}
+            {demo ? 'scene-0103 · frames 1-32 of 40' : localFile ? 'Local file' : 'Local engine'}
           </span>
         )}
       </div>
@@ -245,22 +249,23 @@ export function TopToolbar({
 
       {/* Right: Primary dry-run action & clearly disabled CVAT push */}
       <div className="flex items-center gap-2">
+        <AboutPanel />
         {shortcuts}
         <button
           type="button"
           onClick={onAutoAnnotate}
-          title={demo ? 'Load precomputed BEVFusion LiDAR prelabels for all 32 frames' : 'Run the connected LiDAR model'}
+          title={demo ? `Load prelabels precomputed by ${demoModelLabel} for frames 1-32 of scene-0103. No inference runs in the browser.` : 'Run the connected LiDAR model'}
           disabled={isRunning || loaded || (!demo && (apiMode !== 'real' || !!localFile))}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#5b8def] px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#6f9cf4] disabled:opacity-45"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          {loaded ? 'BEVFusion loaded' : isRunning ? (demo ? 'Loading annotations…' : 'Annotating…') : 'Auto-Annotate'}
+          {loaded ? 'Prelabels loaded' : isRunning ? (demo ? 'Loading annotations…' : 'Annotating…') : 'Auto-Annotate'}
         </button>
 
         <button
           type="button"
           disabled
-          title="Push to CVAT is disabled in mock mode and gated until local CVAT write flow is approved."
+          title={demo ? 'Push is disabled in this web demo.' : apiMode === 'mock' ? 'Push to CVAT is disabled in mock mode and gated until local CVAT write flow is approved.' : 'Push to CVAT is gated until local CVAT write flow is approved.'}
           className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 text-xs font-medium text-[#6e7787]"
         >
           <Lock className="h-3 w-3 opacity-75" />

@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeBinaryPointCloud,
+  httpLidarApi,
   LidarApiError,
+  localApiAvailable,
   mockLidarApi,
+  NO_BACKEND_MESSAGE,
 } from '../lidarApi';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('lidarApi binary decoder & mock adapter', () => {
   it('decodes little-endian f32-xyzi-le binary buffers and filters non-finite points', () => {
@@ -63,5 +68,35 @@ describe('lidarApi binary decoder & mock adapter', () => {
 
     const cams = await mockLidarApi.getFrameCameras(runId, datasets[1].id, 0);
     expect(cams[0].calibration).toBeNull();
+  });
+});
+
+describe('local API availability', () => {
+  it('offers Local API mode only on this machine or with a configured API URL', () => {
+    // An empty API base means none is configured; undefined would fall back to the build-time value.
+    expect(['localhost', '127.0.0.1', '[::1]'].map(host => localApiAvailable(host, ''))).toEqual([true, true, true]);
+    expect(localApiAvailable('example.vercel.app', '')).toBe(false);
+    expect(localApiAvailable('lab.example', 'http://10.0.0.2:8712/api')).toBe(true);
+  });
+
+  it('maps an HTML 404 and a non-JSON answer to a clear backend message', async () => {
+    const html = (status: number) => new Response('<!doctype html><title>Not found</title>',
+      { status, headers: { 'content-type': 'text/html' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(html(404)));
+    await expect(httpLidarApi.listDatasets()).rejects.toThrow(NO_BACKEND_MESSAGE);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(html(200)));
+    await expect(httpLidarApi.listDatasets()).rejects.toMatchObject({ code: 'BACKEND_UNREACHABLE' });
+  });
+
+  it('maps the dev proxy\'s 500 text/plain answer to the clear backend message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('connect ECONNREFUSED 127.0.0.1:8712',
+      { status: 500, headers: { 'content-type': 'text/plain' } })));
+    await expect(httpLidarApi.listDatasets()).rejects.toMatchObject({
+      code: 'BACKEND_UNREACHABLE', message: NO_BACKEND_MESSAGE, status: 500 });
+  });
+
+  it('keeps the server detail of a JSON 404', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: 'Run not found' }, { status: 404 })));
+    await expect(httpLidarApi.listDatasets()).rejects.toMatchObject({ code: 'ENDPOINT_OR_RESOURCE_NOT_FOUND', message: 'Run not found' });
   });
 });

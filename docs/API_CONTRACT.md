@@ -1,4 +1,8 @@
-# LiDAR Studio API v0.1
+# LiDAR Studio API v0.1 · document revision 0.2
+
+Revision 0.2 (2026-12-15) adds the per-box fields and the demo replay files
+described under Demo replay below. They are additive and optional, so the wire
+`version` string stays "0.1" and v0.1 clients keep working.
 
 PROPOSED wire format for A's review under V3. A owns TypeScript and rendering.
 The earlier multi-task mock draft remains in Tranh_Backend_v0.1.zip. This slice exposes lidar3d only.
@@ -47,9 +51,11 @@ GET /api/runs/abc/frames/0/pointcloud → 200 application/octet-stream. Headerle
 
 VERIFIED in Phase 1.1 §§1–4 at 7792bea. Frame index is zero-based in URLs and keyframes. number is the source frame number, defaulting to index offline. lidar3d.read_pcd handles ASCII and binary, absent intensity as zero and drops nonfinite rows. No binary_compressed. Raw CVAT cuboid has centre XYZ, rotation XYZ, full LWH and seven zeros. Only yaw-only cuboids accepted. Never send raw arrays as projected corners.
 
-DERIVED track ID uses run ID plus track ordinal, stable within the immutable result. Dense means consecutive keys within the track lifetime. Draw only explicit keys with outside=false. Hide before first key, at outside and after last key. Reject sparse gaps, never interpolate. The final synthetic frame closes the track. Sweep axes right, forward, up. Yaw in radians CCW about +Z from +X along length. Metres explicit for mock, inferred for nuScenes and to be confirmed per real source. Suggested Three.js mapping (x,z,-y), heading (cos yaw,0,-sin yaw). At +45° heading points right and forward. Top uses XY, side YZ, front XZ with view direction agreed by A.
+DERIVED track ID uses run ID plus track ordinal, stable within the immutable result. Dense means consecutive keys within the track lifetime. Draw only explicit keys with outside=false. Hide before first key, at outside and after last key. Reject sparse gaps. The client does not interpolate on load (rev 0.2: sparse tool output arrives already expanded, see Demo replay). After a user edits a box, that box becomes a keyframe and the browser re-interpolates the track around it the way CVAT does (frontend/src/lib/cuboidEditing.ts, reinterpolateAround): on each side it skips the model boxes CVAT filled (source auto, sourceKeyframe false), and if the next box is a keyframe that is not an outside marker, every filled box between the two is recomputed with t = (frame − earlier keyframe) / (later keyframe − earlier keyframe), centre and size linear, yaw the short way round, and its point fit dropped. A side that runs into the track's end, an outside marker or the end of the loaded frames is left as it is. The final synthetic frame closes the track. Sweep axes right, forward, up. Yaw in radians CCW about +Z from +X along length. Metres explicit for mock, inferred for nuScenes and to be confirmed per real source. Suggested Three.js mapping (x,z,-y), heading (cos yaw,0,-sin yaw). At +45° heading points right and forward. Top uses XY, side YZ, front XZ with view direction agreed by A.
 
-UNAVAILABLE real inference, confidence, calibrated projection, remote CVAT, writes, cancellation, sparse BEVFusion. Optional future camera reference would be {name,imageUrl,calibration:null} with run-scoped URL. Offline cameras are empty. No camera endpoint now.
+UNAVAILABLE remote CVAT, writes, cancellation, live BEVFusion inference in the server, and a camera endpoint. Offline cameras are empty and the HTTP API returns calibration:null.
+
+SUPERSEDED (rev 0.2): the v0.1 list also named real inference, confidence, calibrated projection and sparse BEVFusion as unavailable. Real CenterPoint inference ships in M2 local mode (still to be validated on target hardware). Per-box confidence ships in local mode and in the demo replay. Calibrated projection ships in the demo replay through reference.json, not through the HTTP API. Sparse BEVFusion output ships as a precomputed replay with CVAT's filled frames already expanded. Optional future camera reference would be {name,imageUrl,calibration:null} with run-scoped URL.
 
 ## Failures
 
@@ -88,3 +94,71 @@ track lengths are valid. The additional result.model object provides name
 the synthetic closing frame in real data. INVALID_INPUT denotes a rejected
 file, changed checkpoint or local file access error. The real mode has no mock
 fallback. Validate on target hardware before claiming real inference results.
+
+## Demo replay · rev 0.2
+
+The deployed site is static. It replays a saved result from
+frontend/public/scene-0103/annotations.json with the v0.1 result schema
+(version "0.1", provenance real, runId scene-0103-bevfusion-e1222505) and
+makes no HTTP API calls. The result covers frames 1-32 of nuScenes scene-0103
+(64 tracks, 1,025 boxes) and was written by server/import_bevfusion.py from
+the tool's lidar3d --lidar-bevfusion export.
+
+Optional per-box fields inside keyframes[].geom. Clients must accept their
+absence, since synthetic runs and manual edits omit them. Outside markers carry no
+confidence and no fit. The importer keeps the track's trackConfidence on them,
+because it is a track-level score (server/import_bevfusion.py close_track,
+checked in server/tests/test_import.py). The local server's result check
+(server/geometry.py) rejects an outside marker that has confidence or fit,
+and any confidence outside 0-1.
+
+| Field | Type | Meaning |
+|---|---|---|
+| confidence | number 0-1 or null | Detector score for this track on this frame. null when the detector found nothing for the track on the frame. Local mode fills it from the per-frame scores of annotate.py |
+| trackConfidence | number 0-1 | The track's best score, the value the tool keeps or drops the whole track on. Replay only |
+| sourceKeyframe | boolean | true for a keyframe the tool sends to CVAT, false for a frame CVAT fills by interpolation (centre and size linear, yaw the short way round). Replay only |
+| fit | {position,size,yaw} | Experimental refit from the sweep's own points (server/smart_fit.py). Present only where it changed the box. Off by default in the UI; it lowered IoU on scene-0103 |
+
+Example replay box, shortened
+
+```json
+{"id":"scene-0103-bevfusion-e1222505-t1-f0","frame":0,"label":"Pedestrian","space":"lidar","kind":"cuboid3d","position":[5.689,-0.185,-0.79],"size":[0.768,0.672,1.792],"yaw":1.5523,"outside":false,"confidence":0.8125,"trackConfidence":0.8125,"sourceKeyframe":true}
+```
+
+Clients filter whole tracks on trackConfidence with the tool's floors: vehicle
+(Car, Truck, Bus, Trailer, Construction_vehicle) 0.55, Barrier 0.40,
+Pedestrian 0.45, Two_wheels 0.45. They must not drop single boxes on a null
+frame score, because that punches holes in tracks the tool keeps.
+
+result.model differs by source. Local mode: {name:"CenterPoint", sha256,
+judge, device} as in M2. Replay: {name, tool}, where tool names the pipeline
+and weights, for example
+
+```json
+{"name":"BEVFusion","tool":"auto-annotate lidar3d --lidar-bevfusion (BEVFusion LiDAR-only fine-tune, weights bevfusion_lidar_0075voxel_1sweep_ft_nus_20261209-e1222505.pth)"}
+```
+
+The boxes come from the whole --lidar-bevfusion pipeline (BEVFusion plus
+PointPillars, tuned tracking, sparse keyframes), so display text should not
+credit BEVFusion alone.
+
+Static files next to the result
+
+- frontend/src/lib/scene0103.json lists index, name and pointCount per frame.
+  The sweep is the matching NNN-timestamp.bin, headerless little-endian
+  float32 XYZI, 16 bytes per point.
+- reference.json is an array with one entry per frame: id (LiDAR timestamp),
+  index, sampleToken (nuScenes sample token), cameras (six names),
+  cameraImageSizes {camera:[width,height]}, projection {camera: 3x4 matrix}
+  and boxes [{id, label, corners}]. A projection matrix maps a homogeneous
+  LiDAR point [x,y,z,1] to [u·d, v·d, d] in pixels; divide by d and clip at a
+  near plane before drawing (frontend/src/lib/reference.ts). Box labels are
+  nuScenes category names and corners are eight [x,y,z] points in the LiDAR
+  frame, bottom face first. The boxes are nuScenes ground truth, for display
+  and evaluation only. No script in this repo writes reference.json.
+- evaluation.json is an array of [frameScore or null, iou, fittedIou,
+  distance] rows from server/evaluate_demo.py: one-to-one same-class matches
+  per frame, distance being the larger horizontal centre distance of the pair.
+- Camera images are cameras/<id>-<camera>.jpg.
+
+Data credit: nuScenes (Caesar et al., CVPR 2020), non-commercial use only.

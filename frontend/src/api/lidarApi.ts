@@ -259,6 +259,19 @@ export function normalizeResult(data: WireResult, datasetId: string): LidarInfer
     datasetId };
 }
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+
+/** Local API mode needs the backend on this machine, or an API URL set at build time. */
+export function localApiAvailable(
+  hostname: string = globalThis.location?.hostname ?? '',
+  apiBase: string | undefined = import.meta.env.VITE_LIDAR_API_BASE,
+): boolean {
+  return Boolean(apiBase) || LOCAL_HOSTS.includes(hostname);
+}
+
+export const NO_BACKEND_MESSAGE =
+  'No LiDAR API answered here. Local API mode needs the backend running on this machine; the web demo replays precomputed prelabels instead.';
+
 class HttpLidarApiAdapter implements LidarApiAdapter {
   readonly mode: ApiAdapterMode = 'real';
   private readonly basePath: string;
@@ -279,13 +292,16 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
         },
       });
     } catch {
-      throw new LidarApiError(
-        'BACKEND_UNREACHABLE',
-        'Cannot reach the inference API. Check the model service and its configured API URL.'
-      );
+      throw new LidarApiError('BACKEND_UNREACHABLE', NO_BACKEND_MESSAGE);
     }
 
+    const json = res.headers.get('content-type')?.includes('application/json') ?? false;
     if (!res.ok) {
+      // A static host answers unknown API paths with an HTML 404 page, and the Vite dev
+      // proxy answers 500 text/plain when the backend is not running.
+      if (!json && (res.status === 404 || res.status >= 500)) {
+        throw new LidarApiError('BACKEND_UNREACHABLE', NO_BACKEND_MESSAGE, res.status);
+      }
       let detail = `${res.status} ${res.statusText}`;
       try {
         const body = (await res.json()) as { error?: { message: string }; detail?: string };
@@ -302,10 +318,12 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
       throw new LidarApiError(code, detail, res.status);
     }
 
-    if (!res.headers.get('content-type')?.includes('application/json')) {
-      throw new LidarApiError('BACKEND_UNREACHABLE', 'This deployment needs a LiDAR inference API.');
+    if (!json) throw new LidarApiError('BACKEND_UNREACHABLE', NO_BACKEND_MESSAGE);
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new LidarApiError('BACKEND_UNREACHABLE', NO_BACKEND_MESSAGE);
     }
-    return (await res.json()) as T;
   }
 
   async listDatasets(): Promise<DatasetSummary[]> {

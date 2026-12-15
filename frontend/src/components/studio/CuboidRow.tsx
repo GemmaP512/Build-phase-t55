@@ -31,8 +31,9 @@ export function CuboidRow({ box, accent, selected, hidden, onSelect, onHide, onF
   }, [selected]);
   const labels = new Set([...Object.keys(CLASS_PALETTE), box.label]);
   const short = displayId(id);
-  const score = box.confidence === null ? 'Interpolated'
-    : box.confidence === undefined ? 'Auto' : 'AI ' + (box.confidence * 100).toFixed(1) + '%';
+  // CVAT keyframe state comes from sourceKeyframe; the frame score is a separate field in the details.
+  const score = box.sourceKeyframe === true ? 'Keyframe'
+    : box.sourceKeyframe === false ? 'Interpolated (CVAT)' : 'Auto';
   return (
     <article ref={row} className="cuboid-row" data-selected={selected} data-hidden={hidden}
       style={{ '--row-color': accent } as CSSProperties}>

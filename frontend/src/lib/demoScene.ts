@@ -17,6 +17,9 @@ export async function loadDemoFrame(index: number) {
 }
 
 export const demoAnnotationRun = 'scene-0103-bevfusion-e1222505';
+/** The whole pipeline that produced the demo boxes, not the detector alone. */
+export const demoModelLabel = 'auto-annotate lidar3d --lidar-bevfusion (BEVFusion + PointPillars, tuned tracking, sparse keyframes)';
+export const demoReplayNote = 'Replay: precomputed by auto-annotate lidar3d --lidar-bevfusion. No inference runs in the browser.';
 
 export async function loadDemoAnnotations() {
   const response = await fetch(`${import.meta.env.BASE_URL}${demoSceneId}/annotations.json`);
