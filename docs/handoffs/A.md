@@ -23,7 +23,9 @@ TESTS (commands + outcomes or NOT RUN):
   - End-to-end real backend inference test: NOT RUN (Developer B's server/ wrapper, docs/API_CONTRACT.md, and owner-approved local PCD fixtures/weights are not present on this branch)
 KNOWN ISSUES:
   - HTTP endpoint paths in HttpLidarApiAdapter remain provisional-0.1 pending Developer B's docs/API_CONTRACT.md.
+    SUPERSEDED: aligned to API v0.1 in the integration review (docs/handoffs/integration.md).
   - Camera calibration remains unavailable (calibration: null); no 3D-to-2D overlay is fabricated.
+    SUPERSEDED 2026-12-15: still true for mock and Local API runs. The nuScenes demo projects boxes with the real nuScenes matrices in reference.json (docs/handoffs/fix-2026-12-15.md).
 NEXT SMALLEST TASK:
   - Review Developer B's docs/API_CONTRACT.md v0.1 once published, align provisional TS types and HttpLidarApiAdapter endpoints, and verify real local lidar3d dry-run end-to-end.
 DEPENDENCIES / REQUESTS:
