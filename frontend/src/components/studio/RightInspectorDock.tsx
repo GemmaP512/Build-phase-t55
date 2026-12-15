@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ApiAdapterMode } from '../../api/lidarApi';
+import { demoSceneId } from '../../lib/demoScene';
+import { trackConfidence } from '../../lib/modelOptions';
 import type { ColorByMode } from '../viewer3d/CuboidLayer';
 import {
   colorForClass,
@@ -153,6 +155,11 @@ export function RightInspectorDock({
   const selectedTrackMeta = useMemo(
     () => result?.tracks.find((t) => t.id === selectedTrackId) ?? null,
     [result, selectedTrackId]
+  );
+
+  const selectedTrackScore = useMemo(
+    () => (selectedTrackMeta ? trackConfidence(selectedTrackMeta) : undefined),
+    [selectedTrackMeta]
   );
 
   const enclosedPointCount = useMemo(() => {
@@ -300,6 +307,25 @@ export function RightInspectorDock({
                         </div>
                       </div>
                     </div>
+
+                    {selectedCuboid.source === 'auto' && (selectedCuboid.confidence !== undefined || selectedTrackScore !== undefined) && (
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div title="Detection score on this frame">
+                          <div className="text-[10px] text-[#6e7787]">Frame score</div>
+                          <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                            {typeof selectedCuboid.confidence === 'number'
+                              ? selectedCuboid.confidence.toFixed(3)
+                              : selectedCuboid.confidence === null ? 'no detection on this frame' : '—'}
+                          </div>
+                        </div>
+                        <div title="Best score of the track; the tool keeps or drops whole tracks on it">
+                          <div className="text-[10px] text-[#6e7787]">Track confidence</div>
+                          <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                            {selectedTrackScore !== undefined ? selectedTrackScore.toFixed(3) : '—'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {selectedCuboid.note && (
                       <div className="rounded-lg border border-[#e2a856]/25 bg-[#e2a856]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#e6b973]">
@@ -486,7 +512,8 @@ export function RightInspectorDock({
                   Track summary
                 </span>
                 <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-[#9ca4b3]">
-                  {result.provenance === 'mock' ? 'Synthetic' : 'Real engine'}
+                  {result.provenance === 'mock' ? 'Synthetic'
+                    : result.datasetId === demoSceneId ? 'Precomputed (real model)' : 'Real model (local server)'}
                 </span>
               </div>
               <div className="space-y-1.5 pt-0.5">

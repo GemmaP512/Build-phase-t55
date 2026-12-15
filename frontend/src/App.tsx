@@ -1,8 +1,8 @@
 import { Shortcuts } from './components/studio/Shortcuts';
 import { DemoBenchmark } from './components/studio/DemoBenchmark';
-import { applyModelOptions, type ModelOptions } from './lib/modelOptions';
+import { applyModelOptions, DEFAULT_MODEL_OPTIONS, inClassRange, type ModelOptions } from './lib/modelOptions';
 import { ReferencePanel } from './components/studio/ReferencePanel';
-import { demoSceneId, demoFrames } from './lib/demoScene';
+import { demoSceneId, demoFrames, demoReplayNote } from './lib/demoScene';
 import type { ReferenceFrame } from './lib/reference';
 import { AnnotationBar } from './components/studio/AnnotationBar';
 import { AlertOctagon, X } from 'lucide-react';
@@ -87,9 +87,10 @@ export default function App() {
 
   const demo = activeRunId === demoSceneId;
   const [drawClass, setDrawClass] = useState('Car');
-  const [range, setRange] = useState<ModelOptions["range"]>();
-  const [options, setOptions] = useState<ModelOptions>({ filtering: false, threshold: 0.45, smartFit: false });
-  const processed = useMemo(() => rawResult && applyModelOptions(rawResult, { ...options, range: demo ? range : undefined }), [rawResult, options, range, demo]);
+  const [options, setOptions] = useState<ModelOptions>(DEFAULT_MODEL_OPTIONS);
+  // Per-class ranges apply to the nuScenes demo only.
+  const classRanges = demo && options.classRanges;
+  const processed = useMemo(() => rawResult && applyModelOptions(rawResult, { ...options, classRanges }), [rawResult, options, classRanges]);
   const result = processed?.output ?? null;
   const [references, setReferences] = useState<ReferenceFrame[]>([]);
   const [showTruth, setShowTruth] = useState(false);
@@ -98,13 +99,13 @@ export default function App() {
   const [retry, setRetry] = useState(0);
   const reference = useMemo(() => {
     const frame = demo ? references[currentFrameIndex] : undefined;
-    if (!frame || !range) return frame;
-    return { ...frame, boxes: frame.boxes.filter(({ corners }) => {
+    if (!frame || !classRanges) return frame;
+    return { ...frame, boxes: frame.boxes.filter(({ label, corners }) => {
       const x = corners.reduce((sum, v) => sum + v[0], 0) / corners.length;
       const y = corners.reduce((sum, v) => sum + v[1], 0) / corners.length;
-      return Math.hypot(x, y) <= range;
+      return inClassRange(label, x, y);
     }) };
-  }, [demo, references, currentFrameIndex, range]);
+  }, [demo, references, currentFrameIndex, classRanges]);
   useEffect(() => {
     if (!demo || references.length) return;
     const controller = new AbortController();
@@ -176,6 +177,7 @@ export default function App() {
 
       <AnnotationBar result={result} drawClass={drawClass} setDrawClass={setDrawClass}
         options={options} setOptions={setOptions} removed={processed?.removed ?? 0}
+        droppedTracks={processed?.droppedTracks ?? 0} hidden={processed?.hidden ?? 0}
         adjusted={processed?.adjusted ?? 0} demo={demo} />
 
       {errorBanner && (
@@ -225,14 +227,16 @@ export default function App() {
         <main className="flex flex-1 flex-col gap-2 overflow-hidden">
           {demo && (
             <div className="studio-panel flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-xs">
+              <p role="note" className="w-full text-[11px] text-sky-200">{demoReplayNote}</p>
               <div role="group" aria-label="Detection range"
-                title="Horizontal distance from LiDAR to original box centre. Filters prelabels, Ground Truth and export. Manual boxes are kept."
+                title="The tool's ranges per class group: vehicle 50 m, pedestrian and two-wheeler 40 m, barrier 30 m (other classes 50 m), measured from the LiDAR to the original box centre. Filters prelabels, Ground Truth and export. Manual boxes are kept."
                 className="flex items-center gap-0.5 rounded-lg border border-slate-700 bg-slate-950/60 p-0.5">
                 <span className="px-1.5 text-slate-400">Range</span>
-                {([undefined, 30, 40, 50] as const).map(m => (
-                  <button key={m ?? 'all'} type="button" aria-pressed={range === m} onClick={() => setRange(m)}
+                {([false, true] as const).map(on => (
+                  <button key={String(on)} type="button" aria-pressed={options.classRanges === on}
+                    onClick={() => setOptions({ ...options, classRanges: on })}
                     className="rounded-md px-2 py-1 font-medium tabular-nums text-slate-300 hover:bg-slate-700 aria-pressed:bg-teal-300 aria-pressed:text-slate-950">
-                    {m ? m + ' m' : 'All'}
+                    {on ? 'Tool ranges 50 / 40 / 30 m' : 'All'}
                   </button>
                 ))}
               </div>
@@ -246,7 +250,8 @@ export default function App() {
                   onChange={e => setShowAnnotations(e.target.checked)} />
                 Annotations · {activeCuboids.length}
               </label>
-              {rawResult?.tracks.some(t => t.source === 'auto') && <DemoBenchmark options={{ ...options, range }} />}
+              {rawResult?.tracks.some(t => t.source === 'auto') && <DemoBenchmark pointFit={options.pointFit}
+                followsFilters={!options.hideInterpolated && !classRanges && (!options.filtering || options.floorShift <= 0)} />}
               {referenceError && <button className="text-amber-300" onClick={() => setRetry(n => n + 1)}>Retry reference data</button>}
               <button className="ml-auto text-slate-200" aria-pressed={showCameraPanel}
                 onClick={() => setShowCameraPanel(!showCameraPanel)}>{showCameraPanel ? 'Hide' : 'Show'} 2D cameras</button>
@@ -255,7 +260,6 @@ export default function App() {
           <div className="viewer-row flex flex-1 gap-2 overflow-hidden">
             <div className="studio-panel flex-1 overflow-hidden">
               <PerspectiveViewport
-                range={demo ? range : undefined}
                 pointsXyzi={pointCloud?.points ?? null}
                 groundTruth={showTruth ? reference?.boxes : undefined}
                 cuboids={demo && !showAnnotations ? [] : activeCuboids}

@@ -1,10 +1,19 @@
 import { computePointCloudBounds } from './lidarGeometry';
 import type { PointCloudData } from '../types/lidar';
 
-/** Sensor coordinates in metres. BIN uses little-endian XYZI float32 records. */
+/**
+ * Sensor coordinates in metres. BIN uses little-endian XYZI float32 records.
+ * A native nuScenes `.pcd.bin` sweep holds five float32 values per point
+ * (X, Y, Z, intensity, ring index); the ring index is dropped.
+ */
 export async function readLocalCloud(file: File): Promise<PointCloudData> {
   let points: Float32Array;
-  if (/\.bin$/i.test(file.name)) {
+  if (/\.pcd\.bin$/i.test(file.name)) {
+    if (file.size % 20) throw new Error('nuScenes .pcd.bin requires five float32 values per point (X, Y, Z, intensity, ring).');
+    const raw = new Float32Array(await file.arrayBuffer());
+    points = new Float32Array(raw.length / 5 * 4);
+    for (let i = 0; i < raw.length / 5; i++) points.set(raw.subarray(i * 5, i * 5 + 4), i * 4);
+  } else if (/\.bin$/i.test(file.name)) {
     if (file.size % 16) throw new Error('BIN requires four float32 values per point (X, Y, Z, intensity).');
     points = new Float32Array(await file.arrayBuffer());
   } else if (/\.pcd$/i.test(file.name)) {
@@ -32,7 +41,7 @@ export async function readLocalCloud(file: File): Promise<PointCloudData> {
     }
     points = new Float32Array(values);
   } else {
-    throw new Error('Choose a PCD, XYZ, or float32 XYZI BIN file.');
+    throw new Error('Choose a PCD, XYZ, float32 XYZI BIN or nuScenes .pcd.bin file.');
   }
   if (!points.length || !points.every(Number.isFinite)) throw new Error('The point cloud is empty or contains invalid coordinates.');
   return { frame: 0, count: points.length / 4, format: 'f32-xyzi-le', fields: ['x', 'y', 'z', 'intensity'],

@@ -15,11 +15,13 @@ interface Props {
   options: ModelOptions;
   setOptions: (options: ModelOptions) => void;
   removed: number;
+  droppedTracks: number;
+  hidden: number;
   adjusted: number;
   demo: boolean;
 }
 
-export function AnnotationBar({ result, drawClass, setDrawClass, options, setOptions, removed, adjusted, demo }: Props) {
+export function AnnotationBar({ result, drawClass, setDrawClass, options, setOptions, removed, droppedTracks, hidden, adjusted, demo }: Props) {
   const { localFile, pointCloud, drawingLabel, openLocalFile } = useStudioStore();
   const picker = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
@@ -61,9 +63,10 @@ export function AnnotationBar({ result, drawClass, setDrawClass, options, setOpt
       onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
       onDrop={e => { e.preventDefault(); setDragging(false); void load(e.dataTransfer.files[0]); }}>
       <FolderOpen size={18}/><span><strong>{loading ? 'Reading point cloud…' : 'Open or drop a point cloud'}</strong>
-      <small>PCD · XYZ · BIN (float32 XYZI)</small></span>
+      <small>PCD · XYZ · BIN (float32 XYZI) · nuScenes .pcd.bin</small></span>
     </button>
-    <ModelControls options={options} setOptions={setOptions} removed={removed} adjusted={adjusted} demo={demo}/>
+    <ModelControls options={options} setOptions={setOptions} removed={removed} droppedTracks={droppedTracks}
+      hidden={hidden} adjusted={adjusted} demo={demo}/>
     <div className="flex flex-wrap items-center gap-2">
       <select className="studio-input p-2 text-xs" aria-label="Cuboid class" disabled={!!drawingLabel} value={drawClass} onChange={e => setDrawClass(e.target.value)}>
         {Object.keys(CLASS_PALETTE).map(value => <option key={value}>{value}</option>)}
