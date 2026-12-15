@@ -1,3 +1,5 @@
+import type { Footprint } from '../lib/cuboidEditing';
+import { demoAnnotationRun, loadDemoAnnotations, demoFrames, demoSceneId, loadDemoFrame } from '../lib/demoScene';
 import { create } from 'zustand';
 import {
   getLidarApi,
@@ -9,6 +11,7 @@ import type { CameraCommand } from '../components/viewer3d/PerspectiveViewport';
 import type { PointColorMode } from '../lib/lidarGeometry';
 import { SYNTHETIC_DATASETS } from '../mocks/syntheticLidar';
 import type {
+  Cuboid3D,
   CameraReferenceItem,
   DatasetSummary,
   LidarInferenceResult,
@@ -20,6 +23,8 @@ import type {
 export type RightDockTab = 'objects' | 'run' | 'appearance';
 
 interface StudioState {
+  undo: () => void;
+  redo: () => void;
   apiMode: ApiAdapterMode;
   datasets: DatasetSummary[];
   selectedDatasetId: string;
@@ -36,6 +41,10 @@ interface StudioState {
 
   selectedTrackId: string | null;
   hiddenTrackIds: string[];
+  lockedIds: string[];
+  pinnedIds: string[];
+  toggleFlag: (key: 'lockedIds' | 'pinnedIds', id: string) => void;
+  relabelTrack: (id: string, label: string) => void;
   objectSort: 'id' | 'label' | 'distance';
   objectFilterLabel: string;
 
@@ -54,6 +63,16 @@ interface StudioState {
   rightTab: RightDockTab;
   isPlaying: boolean;
   cameraCommand: CameraCommand;
+
+  localFile: string | null;
+  openDemo: () => Promise<void>;
+  autoAnnotate: () => Promise<void>;
+  openLocalFile: (name: string, cloud: PointCloudData) => void;
+  drawingLabel: string | null;
+  setDrawingLabel: (label: string | null) => void;
+  drawBox: (label: string, shape: Footprint) => void;
+  editBox: (box: Cuboid3D, gesture?: object) => void;
+  deleteBox: () => void;
 
   // Actions
   setApiMode: (mode: ApiAdapterMode) => Promise<void>;
@@ -99,7 +118,51 @@ function formatErr(err: unknown): string {
 
 let session = 0;
 
-export const useStudioStore = create<StudioState>((set, get) => ({
+interface Edit {
+  before: LidarInferenceResult;
+  after: LidarInferenceResult;
+  frame: number;
+  track: string;
+  gesture?: object;
+}
+
+export const useStudioStore = create<StudioState>((set, get) => {
+  const past: Edit[] = [];
+  const future: Edit[] = [];
+
+  // Results are immutable. A new run or a different file breaks the chain.
+  function commit(track: string, change: Partial<StudioState> & { result: LidarInferenceResult }, gesture?: object) {
+    const { result, currentFrameIndex: frame } = get();
+    if (!result) return;
+    const last = past.at(-1);
+    if (last?.after !== result) past.length = 0;
+    if (gesture && last?.gesture === gesture && last.after === result) {
+      last.after = change.result;
+    } else {
+      past.push({ before: result, after: change.result, frame, track, gesture });
+      if (past.length > 50) past.shift();
+    }
+    future.length = 0;
+    set(change);
+  }
+
+  function restore(undo: boolean) {
+    const from = undo ? past : future;
+    const edit = from.at(-1);
+    const state = get();
+    if (!edit || state.isLoadingFrame || state.result !== (undo ? edit.after : edit.before)
+        || state.lockedIds.includes(edit.track)) return;
+    from.pop();
+    (undo ? future : past).push(edit);
+    const result = undo ? edit.before : edit.after;
+    const exists = result.tracks.find(t => t.id === edit.track)?.keyframes.some(k => k.frame === edit.frame && !k.outside);
+    set({ result, selectedTrackId: exists ? edit.track : null, drawingLabel: null, isPlaying: false });
+    if (state.currentFrameIndex !== edit.frame) void state.setFrameIndex(edit.frame);
+  }
+
+  return ({
+  undo: () => restore(true),
+  redo: () => restore(false),
   apiMode: initialMode,
   datasets: SYNTHETIC_DATASETS,
   selectedDatasetId: SYNTHETIC_DATASETS[0].id,
@@ -118,7 +181,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   errorBanner: null,
 
   selectedTrackId: 'trk-cal45',
-  hiddenTrackIds: [],
+  hiddenTrackIds: [], lockedIds: [], pinnedIds: [],
   objectSort: 'id',
   objectFilterLabel: 'ALL',
 
@@ -137,11 +200,125 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   isPlaying: false,
   cameraCommand: { seq: 0, kind: 'reset' },
 
+  localFile: null,
+  openLocalFile: (name, cloud) => {
+    ++session;
+    const id = 'file-' + crypto.randomUUID();
+    const { min, max } = cloud.bounds;
+    const centre: [number, number, number] = [(min[0]+max[0])/2, (min[1]+max[1])/2, (min[2]+max[2])/2];
+    set({
+      cameraCommand: { seq: get().cameraCommand.seq + 1, kind: 'fit-cloud', centre,
+        radius: Math.hypot(max[0]-min[0], max[1]-min[1], max[2]-min[2])/2 },
+      drawingLabel: null, localFile: name, activeRunId: id, currentFrameIndex: 0, pointCloud: cloud,
+      result: { runId: id, datasetId: name, task: 'lidar3d', contractVersion: '0.1',
+        frames: [{ index: 0, name, pointCount: cloud.count }], tracks: [], totals: {}, warnings: [], provenance: 'real' },
+      selectedDatasetId: '', datasets: [], cameras: [], runProgress: null, selectedTrackId: null,
+      hiddenTrackIds: [], lockedIds: [], pinnedIds: [], objectFilterLabel: 'ALL', errorBanner: null, isPlaying: false,
+      isLoadingFrame: false, rightTab: 'objects', showCameraPanel: false, showLogDrawer: false,
+    });
+  },
+  autoAnnotate: async () => {
+    const start = get();
+    const demo = start.activeRunId === demoSceneId;
+    if (['queued', 'running'].includes(start.runProgress?.state ?? '')) return;
+    if (!demo && (start.apiMode !== 'real' || start.localFile || !start.selectedDatasetId)) return;
+    if (demo && start.runProgress?.runId === demoAnnotationRun && start.runProgress.state === 'done') return;
+    const token = session;
+    const pending: LidarRunProgress = { runId: demo ? demoAnnotationRun : '', datasetId: start.selectedDatasetId || demoSceneId,
+      provenance: 'real', indeterminate: true, state: 'queued', step: demo ? 'Loading BEVFusion prelabels…' : 'Connecting to model…', log: [] };
+    set({ runProgress: pending, showLogDrawer: true, errorBanner: null, isPlaying: false });
+    try {
+      if (!demo) {
+        const [dataset] = await getLidarApi('real').listDatasets();
+        if (token !== session) return;
+        if (dataset?.provenance !== 'real') throw new Error('Auto-Annotate requires the real model service.');
+        await get().triggerDryRun();
+        return;
+      }
+      const output = await loadDemoAnnotations();
+      if (token !== session) return;
+      const current = get().result!;
+      const totals = { ...current.totals };
+      for (const track of output.tracks) totals[track.label] = (totals[track.label] ?? 0) + 1;
+      set({ showLogDrawer: false, result: { ...output, tracks: [...current.tracks, ...output.tracks], totals },
+        runProgress: { ...pending, state: 'done', indeterminate: false, log: [{ t: Date.now(),
+          line: `Loaded ${output.tracks.length} precomputed tracks from BEVFusion (fine-tuned LiDAR, e1222505) for 32 frames.` }] } });
+    } catch (error) {
+      if (token === session) set({ errorBanner: formatErr(error), runProgress: { ...pending, state: 'error' } });
+    }
+  },
+  openDemo: async () => {
+    const token = ++session;
+    try {
+      const cloud = await loadDemoFrame(0);
+      if (token !== session) return;
+      get().openLocalFile(demoSceneId, cloud);
+      const result = get().result!;
+      set({ activeRunId: demoSceneId, showCameraPanel: true, result: { ...result, runId: demoSceneId, frames: demoFrames },
+        cameraCommand: { seq: get().cameraCommand.seq + 1, kind: 'reset' } });
+    } catch (error) {
+      if (token === session) set({ errorBanner: formatErr(error) });
+    }
+  },
+  drawingLabel: null,
+  setDrawingLabel: drawingLabel => set({ drawingLabel, isPlaying: false }),
+  drawBox: (label, shape) => {
+    const { result, currentFrameIndex: frame, pointCloud, isLoadingFrame } = get();
+    if (!result || !pointCloud || isLoadingFrame) return;
+    const id = 'box-' + crypto.randomUUID().slice(0, 8);
+    if (shape.size.some(n => !Number.isFinite(n) || n < 0.05)) return;
+    const box: Cuboid3D = { id, trackId: id, label, kind: 'cuboid3d', frame, space: 'lidar',
+      ...shape, source: 'manual' };
+    commit(id, { result: { ...result, totals: { ...result.totals, [label]: (result.totals[label] ?? 0) + 1 },
+      tracks: [...result.tracks, { id, label: box.label, kind: box.kind, source: 'manual',
+        dense: true, keyframes: [{ frame, outside: false, cuboid: box }] }] },
+      drawingLabel: null, showOrthoStrip: true, selectedTrackId: id, rightTab: 'objects', objectFilterLabel: 'ALL', isPlaying: false });
+
+  },
+  toggleFlag: (key, id) => set(state => ({
+    [key]: state[key].includes(id) ? state[key].filter(value => value !== id) : [...state[key], id],
+  })),
+  relabelTrack: (id, label) => {
+    const { result, lockedIds } = get();
+    const track = result?.tracks.find(t => t.id === id);
+    if (!result || !track || !label || track.label === label || lockedIds.includes(id)) return;
+    const totals = { ...result.totals };
+    if (--totals[track.label] <= 0) delete totals[track.label];
+    totals[label] = (totals[label] ?? 0) + 1;
+    const tracks = result.tracks.map(t => t !== track ? t : {
+      ...t, label, keyframes: t.keyframes.map(k => ({ ...k, cuboid: { ...k.cuboid, label } })),
+    });
+    commit(id, { result: { ...result, tracks, totals }, isPlaying: false, objectFilterLabel: 'ALL' });
+  },
+  editBox: (box, gesture) => {
+    if (get().lockedIds.includes(box.trackId)) return;
+    const { result, currentFrameIndex, selectedTrackId } = get();
+    if (!result || box.frame !== currentFrameIndex || box.trackId !== selectedTrackId) return;
+    commit(box.trackId, { isPlaying: false, result: { ...result, tracks: result.tracks.map(track =>
+      track.id !== box.trackId ? track : { ...track, keyframes: track.keyframes.map(k =>
+        k.frame === box.frame ? { ...k, cuboid: { ...box, source: 'manual', confidence: undefined, trackConfidence: undefined, sourceKeyframe: undefined, fit: undefined } } : k) }) } }, gesture);
+  },
+  deleteBox: () => {
+    if (get().lockedIds.includes(get().selectedTrackId ?? '')) return;
+    const { result, currentFrameIndex, selectedTrackId, hiddenTrackIds } = get();
+    const track = result?.tracks.find(t => t.id === selectedTrackId);
+    if (!result || !track || !track.keyframes.some(k => k.frame === currentFrameIndex && !k.outside && !k.cuboid.outside)) return;
+    const keyframes = track.keyframes.filter(k => k.frame !== currentFrameIndex);
+    const keep = keyframes.some(k => !k.outside && !k.cuboid.outside);
+    const tracks = keep ? result.tracks.map(t => t === track ? { ...track, keyframes } : t)
+      : result.tracks.filter(t => t !== track);
+    const totals = { ...result.totals };
+    if (!keep && --totals[track.label] <= 0) delete totals[track.label];
+    commit(track.id, { result: { ...result, tracks, totals }, isPlaying: false, selectedTrackId: null,
+      hiddenTrackIds: keep ? hiddenTrackIds : hiddenTrackIds.filter(id => id !== selectedTrackId) });
+  },
+
   setApiMode: async (mode) => {
     const token = ++session;
     set({
-      apiMode: mode, selectedDatasetId: '', selectedTrackId: null,
-      cameras: [], currentFrameIndex: 0, hiddenTrackIds: [], isLoadingFrame: false,
+      cameraCommand: { seq: get().cameraCommand.seq + 1, kind: 'reset' },
+      drawingLabel: null, localFile: null, apiMode: mode, selectedDatasetId: '', selectedTrackId: null,
+      cameras: [], currentFrameIndex: 0, hiddenTrackIds: [], lockedIds: [], pinnedIds: [], isLoadingFrame: false,
       isPlaying: false,
       errorBanner: null,
       datasets: [],
@@ -197,7 +374,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   initializeStudio: async () => {
-    await get().setApiMode(get().apiMode);
+    if (initialMode === 'real') await get().setApiMode('real');
+    else await get().openDemo();
   },
 
   triggerDryRun: async (existingId) => {
@@ -251,7 +429,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             currentFrameIndex: 0,
             pointCloud: cloud,
             cameras,
-            hiddenTrackIds: [],
+            hiddenTrackIds: [], lockedIds: [], pinnedIds: [],
             selectedTrackId: result.tracks[0]?.id ?? null,
           });
           return;
@@ -260,15 +438,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         await new Promise((r) => setTimeout(r, 500));
       }
     } catch (err) {
-      if (token === session) set({ errorBanner: formatErr(err) });
+      if (token === session) set({ errorBanner: formatErr(err), runProgress: null });
     }
   },
 
   setFrameIndex: async (frameIndex) => {
     const { result, activeRunId, apiMode } = get();
     if (!result || !activeRunId) return;
+    if (get().drawingLabel) set({ drawingLabel: null });
     const clamped = Math.max(0, Math.min(result.frames.length - 1, frameIndex));
     if (clamped === get().currentFrameIndex && get().pointCloud) return;
+
+    if (activeRunId === demoSceneId) {
+      const token = session;
+      set({ currentFrameIndex: clamped, pointCloud: null, isLoadingFrame: true, errorBanner: null });
+      try {
+        const cloud = await loadDemoFrame(clamped);
+        if (token === session && get().currentFrameIndex === clamped) set({ pointCloud: cloud, isLoadingFrame: false });
+      } catch (error) {
+        if (token === session && get().currentFrameIndex === clamped) {
+          set({ errorBanner: formatErr(error), isPlaying: false, isLoadingFrame: false });
+        }
+      }
+      return;
+    }
 
     set({ currentFrameIndex: clamped, isLoadingFrame: true });
     const api = getLidarApi(apiMode);
@@ -285,7 +478,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  selectTrack: (trackId) => set({ selectedTrackId: trackId }),
+  selectTrack: (trackId) => set(trackId
+    ? { selectedTrackId: trackId, showOrthoStrip: true, isPlaying: false, drawingLabel: null }
+    : { selectedTrackId: null }),
 
   toggleTrackHidden: (trackId) =>
     set((s) => ({
@@ -317,4 +512,5 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   issueCameraCommand: (kind) =>
     set((s) => ({ cameraCommand: { seq: s.cameraCommand.seq + 1, kind } })),
   clearError: () => set({ errorBanner: null }),
-}));
+  });
+});

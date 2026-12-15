@@ -1,3 +1,5 @@
+import { demoAnnotationRun, demoSceneId } from '../../lib/demoScene';
+import { useStudioStore } from '../../store/studioStore';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +16,8 @@ import type { ApiAdapterMode } from '../../api/lidarApi';
 import type { LidarFrameMeta, Provenance, RunLifecycleState } from '../../types/lidar';
 
 interface TopToolbarProps {
+  shortcuts: React.ReactNode;
+  localFile: string | null;
   apiMode: ApiAdapterMode;
   provenance: Provenance;
   runState: RunLifecycleState;
@@ -25,10 +29,12 @@ interface TopToolbarProps {
   onChangeApiMode: (mode: ApiAdapterMode) => void;
   onSetFrame: (index: number) => void;
   onTogglePlay: () => void;
-  onRunDryRun: () => void;
+  onAutoAnnotate: () => void;
 }
 
 export function TopToolbar({
+  shortcuts,
+  localFile,
   apiMode,
   provenance,
   runState,
@@ -40,8 +46,10 @@ export function TopToolbar({
   onChangeApiMode,
   onSetFrame,
   onTogglePlay,
-  onRunDryRun,
+  onAutoAnnotate,
 }: TopToolbarProps) {
+  const demo = useStudioStore(s => s.activeRunId === demoSceneId);
+  const loaded = useStudioStore(s => demo && s.runProgress?.runId === demoAnnotationRun && s.runProgress.state === 'done');
   const maxFrame = Math.max(0, frames.length - 1);
   const currentMeta = frames[currentFrameIndex] ?? null;
   const isRunning = runState === 'running' || runState === 'queued';
@@ -50,9 +58,9 @@ export function TopToolbar({
     'flex h-7 w-7 items-center justify-center rounded-md text-[#9ca4b3] transition-colors hover:bg-white/[0.07] hover:text-[#edf0f5] disabled:opacity-30 disabled:hover:bg-transparent';
 
   return (
-    <header className="studio-panel flex items-center justify-between gap-4 px-3.5 py-2">
+    <header className="studio-panel flex flex-wrap items-center justify-between gap-4 px-3.5 py-2">
       {/* Left: Brand identity, mode selector, and calm provenance pill */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#5b8def]/15 border border-[#5b8def]/30 text-[11px] font-semibold text-[#8fb4ff]">
             3D
@@ -62,7 +70,7 @@ export function TopToolbar({
               LiDAR Studio
             </div>
             <div className="text-[11px] text-[#6e7787]">
-              auto-annotate · lidar3d
+              {demo ? 'BEVFusion · fine-tuned' : 'auto-annotate · lidar3d'}
             </div>
           </div>
         </div>
@@ -74,11 +82,15 @@ export function TopToolbar({
           aria-label="Data source mode"
           className="flex items-center rounded-lg bg-[#0c0e12] p-0.5 border border-white/[0.07] text-[11px]"
         >
+          <button type="button" className="rounded-md px-2.5 py-1 text-teal-300 hover:bg-white/10"
+            aria-pressed={demo}
+            disabled={demo}
+            onClick={() => void useStudioStore.getState().openDemo()}>nuScenes demo</button>
           <button
             type="button"
             onClick={() => onChangeApiMode('mock')}
             className={`rounded-md px-2.5 py-1 font-medium transition-all ${
-              apiMode === 'mock'
+              !localFile && apiMode === 'mock'
                 ? 'bg-[#232834] text-[#edf0f5] shadow-sm'
                 : 'text-[#8791a3] hover:text-[#edf0f5]'
             }`}
@@ -89,7 +101,7 @@ export function TopToolbar({
             type="button"
             onClick={() => onChangeApiMode('real')}
             className={`rounded-md px-2.5 py-1 font-medium transition-all ${
-              apiMode === 'real'
+              !localFile && apiMode === 'real'
                 ? 'bg-[#232834] text-[#edf0f5] shadow-sm'
                 : 'text-[#8791a3] hover:text-[#edf0f5]'
             }`}
@@ -113,7 +125,7 @@ export function TopToolbar({
             className="inline-flex items-center gap-1.5 rounded-full border border-[#4ec990]/25 bg-[#4ec990]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#6dd6a5]"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#4ec990]" />
-            Local engine
+            {demo ? 'scene-0103 · 32 frames' : localFile ? 'Local file' : 'Local engine'}
           </span>
         )}
       </div>
@@ -134,7 +146,7 @@ export function TopToolbar({
             type="button"
             onClick={() => onSetFrame(currentFrameIndex - 5)}
             disabled={frames.length === 0 || currentFrameIndex === 0}
-            title="Back 5 frames"
+            title="Back 5 frames (A)"
             className={navBtn}
           >
             <ChevronsLeft className="h-3.5 w-3.5" />
@@ -143,7 +155,7 @@ export function TopToolbar({
             type="button"
             onClick={() => onSetFrame(currentFrameIndex - 1)}
             disabled={frames.length === 0 || currentFrameIndex === 0}
-            title="Previous frame (Left arrow)"
+            title="Previous frame (D / ←)"
             className={navBtn}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
@@ -165,7 +177,7 @@ export function TopToolbar({
             type="button"
             onClick={() => onSetFrame(currentFrameIndex + 1)}
             disabled={frames.length === 0 || currentFrameIndex >= maxFrame}
-            title="Next frame (Right arrow)"
+            title="Next frame (F / →)"
             className={navBtn}
           >
             <ChevronRight className="h-3.5 w-3.5" />
@@ -174,7 +186,7 @@ export function TopToolbar({
             type="button"
             onClick={() => onSetFrame(currentFrameIndex + 5)}
             disabled={frames.length === 0 || currentFrameIndex >= maxFrame}
-            title="Forward 5 frames"
+            title="Forward 5 frames (S)"
             className={navBtn}
           >
             <ChevronsRight className="h-3.5 w-3.5" />
@@ -233,14 +245,16 @@ export function TopToolbar({
 
       {/* Right: Primary dry-run action & clearly disabled CVAT push */}
       <div className="flex items-center gap-2">
+        {shortcuts}
         <button
           type="button"
-          onClick={onRunDryRun}
-          disabled={isRunning}
+          onClick={onAutoAnnotate}
+          title={demo ? 'Load precomputed BEVFusion LiDAR prelabels for all 32 frames' : 'Run the connected LiDAR model'}
+          disabled={isRunning || loaded || (!demo && (apiMode !== 'real' || !!localFile))}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#5b8def] px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#6f9cf4] disabled:opacity-45"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          {isRunning ? 'Running…' : 'Run Dry-Run'}
+          {loaded ? 'BEVFusion loaded' : isRunning ? (demo ? 'Loading annotations…' : 'Annotating…') : 'Auto-Annotate'}
         </button>
 
         <button

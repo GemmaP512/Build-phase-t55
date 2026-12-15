@@ -19,3 +19,7 @@ reports/
 # Rendered demo pictures: they are the frames themselves with shapes drawn on. Local only.
 demos/
 demos_day11/
+
+.DS_Store
+*.pth
+.vercel/

@@ -1,7 +1,9 @@
+import { CuboidRow, displayId } from './CuboidRow';
+import { useStudioStore } from '../../store/studioStore';
+import { BoxEditor } from './BoxEditor';
 import {
   AlertTriangle,
   ChevronRight,
-  Crosshair,
   Eye,
   EyeOff,
   Play,
@@ -26,6 +28,7 @@ import type {
 } from '../../types/lidar';
 
 interface RightInspectorDockProps {
+  localFile: string | null;
   tab: RightDockTab;
   apiMode: ApiAdapterMode;
   datasets: DatasetSummary[];
@@ -69,6 +72,7 @@ interface RightInspectorDockProps {
 }
 
 export function RightInspectorDock({
+  localFile,
   tab,
   apiMode,
   datasets,
@@ -110,6 +114,8 @@ export function RightInspectorDock({
   onSetShowBorders,
   onSetShowGridAndAxes,
 }: RightInspectorDockProps) {
+  const pinned = useStudioStore(s => s.pinnedIds);
+  const locked = useStudioStore(s => s.lockedIds.includes(selectedTrackId ?? ''));
   const [showTechDetails, setShowTechDetails] = useState(false);
 
   const availableLabels = useMemo(() => {
@@ -124,17 +130,20 @@ export function RightInspectorDock({
         ? activeCuboids
         : activeCuboids.filter((c) => c.label === objectFilterLabel);
     return [...filtered].sort((a, b) => {
+      const pinOrder = Number(pinned.includes(b.trackId)) - Number(pinned.includes(a.trackId));
+      if (pinOrder) return pinOrder;
+      const byId = displayId(a.trackId).localeCompare(displayId(b.trackId), 'en', { numeric: true });
       if (objectSort === 'label') {
-        return a.label.localeCompare(b.label) || a.trackId.localeCompare(b.trackId);
+        return a.label.localeCompare(b.label) || byId;
       }
       if (objectSort === 'distance') {
         const da = Math.hypot(a.position[0], a.position[1]);
         const db = Math.hypot(b.position[0], b.position[1]);
         return da - db;
       }
-      return a.trackId.localeCompare(b.trackId);
+      return byId;
     });
-  }, [activeCuboids, objectFilterLabel, objectSort]);
+  }, [activeCuboids, objectFilterLabel, objectSort, pinned]);
 
   const selectedCuboid = useMemo(
     () => activeCuboids.find((c) => c.trackId === selectedTrackId) ?? null,
@@ -189,149 +198,14 @@ export function RightInspectorDock({
       </div>
 
       {tab === 'objects' && (
-        <div className="flex flex-1 flex-col overflow-hidden">
-          {/* Selected cuboid card */}
-          {selectedCuboid && (
-            <div className="px-2.5 pb-2.5">
-              <div className="studio-card p-3 space-y-3 border-[#5b8def]/25 bg-[#191f2b]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor:
-                          colorBy === 'track'
-                            ? colorForTrack(selectedCuboid.trackId)
-                            : colorForClass(selectedCuboid.label),
-                      }}
-                    />
-                    <span className="truncate text-[13px] font-semibold text-[#edf0f5]">
-                      {selectedCuboid.label}
-                    </span>
-                    <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#9ca4b3] tabular-nums">
-                      {selectedCuboid.trackId}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onFocusSelected}
-                    title="Center 3D camera on this object (F)"
-                    className="inline-flex items-center gap-1 rounded-md bg-[#5b8def]/15 px-2 py-1 text-[11px] font-medium text-[#8fb4ff] transition-colors hover:bg-[#5b8def]/25"
-                  >
-                    <Crosshair className="h-3 w-3" />
-                    Focus
-                  </button>
-                </div>
-
-                {/* Clean 3-up dimension tiles */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      ['Length', selectedCuboid.size[0]],
-                      ['Width', selectedCuboid.size[1]],
-                      ['Height', selectedCuboid.size[2]],
-                    ] as const
-                  ).map(([dim, val]) => (
-                    <div
-                      key={dim}
-                      className="rounded-lg bg-[#0f1218] border border-white/[0.05] px-2.5 py-1.5"
-                    >
-                      <div className="text-[10px] text-[#6e7787]">{dim}</div>
-                      <div className="mt-0.5 text-xs font-medium text-[#edf0f5] tabular-nums">
-                        {val.toFixed(2)} m
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Human-readable quick metrics */}
-                <div className="grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
-                  <div>
-                    <div className="text-[10px] text-[#6e7787]">Distance</div>
-                    <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
-                      {Math.hypot(
-                        selectedCuboid.position[0],
-                        selectedCuboid.position[1]
-                      ).toFixed(1)}{' '}
-                      m
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#6e7787]">Heading</div>
-                    <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
-                      {((selectedCuboid.yaw * 180) / Math.PI).toFixed(1)}°
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#6e7787]">Points inside</div>
-                    <div className="mt-0.5 font-medium text-[#6dd6a5] tabular-nums">
-                      {enclosedPointCount ?? '—'}
-                    </div>
-                  </div>
-                </div>
-
-                {selectedCuboid.note && (
-                  <div className="rounded-lg border border-[#e2a856]/25 bg-[#e2a856]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#e6b973]">
-                    {selectedCuboid.note}
-                  </div>
-                )}
-
-                {/* Collapsible technical metadata */}
-                <div className="border-t border-white/[0.06] pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowTechDetails((v) => !v)}
-                    className="flex w-full items-center justify-between text-[11px] text-[#8791a3] hover:text-[#edf0f5]"
-                  >
-                    <span>Technical details</span>
-                    <ChevronRight
-                      className={`h-3.5 w-3.5 transition-transform ${
-                        showTechDetails ? 'rotate-90' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {showTechDetails && (
-                    <div className="mt-2 space-y-1.5 rounded-lg bg-[#0f1218] p-2.5 text-[11px] text-[#9ca4b3] tabular-nums">
-                      <div className="flex justify-between">
-                        <span className="text-[#6e7787]">Centre (X, Y, Z)</span>
-                        <span className="text-[#d8dee9]">
-                          {selectedCuboid.position[0].toFixed(2)},{' '}
-                          {selectedCuboid.position[1].toFixed(2)},{' '}
-                          {selectedCuboid.position[2].toFixed(2)} m
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#6e7787]">Yaw (rad)</span>
-                        <span className="text-[#d8dee9]">
-                          {selectedCuboid.yaw.toFixed(3)} rad
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#6e7787]">Source / Track</span>
-                        <span className="text-[#d8dee9]">
-                          {selectedCuboid.source} ·{' '}
-                          {selectedTrackMeta?.dense ? 'dense' : 'sparse'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#6e7787]">Confidence score</span>
-                        <span className="text-[#8791a3]">Not provided by lidar3d</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {/* Filter & sort bar */}
           <div className="flex items-center gap-1.5 border-y border-white/[0.06] px-2.5 py-2">
             <select
               aria-label="Filter objects by class"
               value={objectFilterLabel}
               onChange={(e) => onSetObjectFilterLabel(e.target.value)}
-              className="studio-input flex-1 px-2 py-1 text-[11px]"
+              className="studio-input min-w-0 flex-1 px-2 py-1 text-[11px]"
             >
               {availableLabels.map((lab) => (
                 <option key={lab} value={lab}>
@@ -346,9 +220,9 @@ export function RightInspectorDock({
               onChange={(e) =>
                 onSetObjectSort(e.target.value as 'id' | 'label' | 'distance')
               }
-              className="studio-input flex-1 px-2 py-1 text-[11px]"
+              className="studio-input min-w-0 flex-1 px-2 py-1 text-[11px]"
             >
-              <option value="id">Sort by ID</option>
+              <option value="id">ID · ascending</option>
               <option value="label">Sort by class</option>
               <option value="distance">Sort by distance</option>
             </select>
@@ -378,7 +252,7 @@ export function RightInspectorDock({
           )}
 
           {/* Object list */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
             {sortedCuboids.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] py-10 px-4 text-center">
                 <p className="text-xs font-medium text-[#9ca4b3]">
@@ -389,68 +263,108 @@ export function RightInspectorDock({
                 </p>
               </div>
             ) : (
-              sortedCuboids.map((cuboid) => {
-                const isSelected = cuboid.trackId === selectedTrackId;
-                const isHidden = hiddenTrackIds.has(cuboid.trackId);
-                const swatch =
-                  colorBy === 'track'
-                    ? colorForTrack(cuboid.trackId)
-                    : colorForClass(cuboid.label);
-                const dist = Math.hypot(cuboid.position[0], cuboid.position[1]);
+              sortedCuboids.map(cuboid => (
+                <CuboidRow key={cuboid.trackId} box={cuboid}
+                  selected={cuboid.trackId === selectedTrackId}
+                  hidden={hiddenTrackIds.has(cuboid.trackId)}
+                  accent={colorBy === 'track' ? colorForTrack(cuboid.trackId) : colorForClass(cuboid.label)}
+                  onSelect={onSelectTrack} onFocus={onFocusSelected}
+                  onHide={() => onToggleTrackHidden(cuboid.trackId)}>
+                  {selectedCuboid && cuboid.trackId === selectedTrackId && <>
+                    <fieldset disabled={locked} className="min-w-0 disabled:opacity-60">
+                      <BoxEditor box={selectedCuboid} />
+                    </fieldset>
 
-                return (
-                  <div
-                    key={cuboid.id}
-                    onClick={() => onSelectTrack(cuboid.trackId)}
-                    className={`group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 transition-colors ${
-                      isSelected
-                        ? 'bg-[#5b8def]/15 ring-1 ring-inset ring-[#5b8def]/35'
-                        : 'hover:bg-white/[0.045]'
-                    } ${isHidden ? 'opacity-45' : ''}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: swatch }}
-                        />
-                        <span className="truncate text-xs font-medium text-[#edf0f5]">
-                          {cuboid.label}
-                        </span>
-                        <span className="text-[11px] text-[#6e7787] tabular-nums">
-                          {cuboid.trackId}
-                        </span>
+                    {/* Human-readable quick metrics */}
+                    <div className="grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
+                      <div>
+                        <div className="text-[10px] text-[#6e7787]">Distance</div>
+                        <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                          {Math.hypot(
+                            selectedCuboid.position[0],
+                            selectedCuboid.position[1]
+                          ).toFixed(1)}{' '}
+                          m
+                        </div>
                       </div>
-                      <div className="mt-0.5 pl-4.5 text-[11px] text-[#8791a3] tabular-nums">
-                        {cuboid.size[0].toFixed(1)} × {cuboid.size[1].toFixed(1)} ×{' '}
-                        {cuboid.size[2].toFixed(1)} m · {dist.toFixed(1)} m away
+                      <div>
+                        <div className="text-[10px] text-[#6e7787]">Heading</div>
+                        <div className="mt-0.5 font-medium text-[#d8dee9] tabular-nums">
+                          {((selectedCuboid.yaw * 180) / Math.PI).toFixed(1)}°
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[#6e7787]">Points inside</div>
+                        <div className="mt-0.5 font-medium text-[#6dd6a5] tabular-nums">
+                          {enclosedPointCount ?? '—'}
+                        </div>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleTrackHidden(cuboid.trackId);
-                      }}
-                      title={isHidden ? 'Show object' : 'Hide object'}
-                      className="ml-2 rounded-md p-1.5 text-[#6e7787] transition-colors hover:bg-white/[0.08] hover:text-[#edf0f5]"
-                    >
-                      {isHidden ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
+                    {selectedCuboid.note && (
+                      <div className="rounded-lg border border-[#e2a856]/25 bg-[#e2a856]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#e6b973]">
+                        {selectedCuboid.note}
+                      </div>
+                    )}
+
+                    {/* Collapsible technical metadata */}
+                    <div className="border-t border-white/[0.06] pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowTechDetails((v) => !v)}
+                        className="flex w-full items-center justify-between text-[11px] text-[#8791a3] hover:text-[#edf0f5]"
+                      >
+                        <span>Technical details</span>
+                        <ChevronRight
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            showTechDetails ? 'rotate-90' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {showTechDetails && (
+                        <div className="mt-2 space-y-1.5 rounded-lg bg-[#0f1218] p-2.5 text-[11px] text-[#9ca4b3] tabular-nums">
+                          <div className="flex justify-between">
+                            <span className="text-[#6e7787]">Centre (X, Y, Z)</span>
+                            <span className="text-[#d8dee9]">
+                              {selectedCuboid.position[0].toFixed(2)},{' '}
+                              {selectedCuboid.position[1].toFixed(2)},{' '}
+                              {selectedCuboid.position[2].toFixed(2)} m
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#6e7787]">Yaw (rad)</span>
+                            <span className="text-[#d8dee9]">
+                              {selectedCuboid.yaw.toFixed(3)} rad
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#6e7787]">Source / Track</span>
+                            <span className="text-[#d8dee9]">
+                              {selectedCuboid.source} ·{' '}
+                              {selectedTrackMeta?.dense ? 'dense' : 'sparse'}
+                            </span>
+                          </div>
+                          <p className="break-all">{selectedCuboid.trackId}</p>
+                        </div>
                       )}
-                    </button>
-                  </div>
-                );
-              })
+                    </div>
+                  </>}
+                </CuboidRow>
+              ))
             )}
           </div>
         </div>
       )}
 
-      {tab === 'run' && (
+      {tab === 'run' && localFile && (
+        <div className="studio-card m-3 space-y-2 p-3">
+          <h2 className="font-semibold">Local point cloud</h2>
+          <p className="break-all text-teal-300">{localFile}</p>
+          <p className="text-slate-400">Draw cuboids in the workspace and export your annotations as JSON.</p>
+        </div>
+      )}
+      {tab === 'run' && !localFile && (
         <div className="flex-1 space-y-3 overflow-y-auto p-3">
           {/* Dataset card */}
           <div className="studio-card p-3 space-y-2">
@@ -562,7 +476,7 @@ export function RightInspectorDock({
             className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#5b8def] py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#6f9cf4] disabled:opacity-40"
           >
             <Play className="h-3.5 w-3.5" />
-            {runState === 'running' ? 'Running dry-run…' : 'Start Dry-Run'}
+            {runState === 'running' ? 'Running…' : apiMode === 'real' ? 'Auto-Annotate' : 'Run mock preview'}
           </button>
 
           {result && (

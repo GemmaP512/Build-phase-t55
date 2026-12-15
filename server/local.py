@@ -42,9 +42,13 @@ def select(folder, limit=4, start=None):
             raise InputError("INVALID_FILE")
         if name.lower().endswith(".pcd.bin"):
             m = re.fullmatch(r"(.+)__LIDAR_TOP__(\d+)\.pcd\.bin", name)
-            if not m:
-                raise InputError("INVALID_NUSCENES_NAME")
-            current = (m[1], int(m[2]))
+            if m:
+                current = (m[1], int(m[2]))
+            else:
+                clip = re.fullmatch(r"\d{3}-(\d{16})\.pcd\.bin", name)
+                if not clip:
+                    raise InputError("INVALID_NUSCENES_NAME")
+                current = (folder.name, int(clip[1]))
             if last and (last[0] != current[0] or not 0 < current[1]-last[1] <= 750000):
                 break
             last = current
@@ -133,6 +137,7 @@ def infer(job, directory):
     import cvatkit as ck
     import torch
     import track3d
+    from .smart_fit import fit_box
 
     registry = annotate.load_registry()
     argv = ["--task", "lidar3d", "--images", config["folder"], "--dry-run",
@@ -150,14 +155,29 @@ def infer(job, directory):
     for i, name in enumerate(config["files"]):
         blob, data = read_frame(config["folder"], name)
         (directory / f"{i}.bin").write_bytes(data)
-        frames.append(dict(index=i, number=i, name=name, load=lambda b=blob: b))
+        # The export prefixes each sweep with a frame number, not a sequence ID.
+        # Keep the real filename in response metadata and group the model inputs by clip.
+        tracking_name = name
+        if re.fullmatch(r"\d{3}-\d{16}\.pcd\.bin", name):
+            tracking_name = f"{Path(config['folder']).name}-{i:03d}.pcd"
+        frames.append(dict(index=i, number=i, name=tracking_name, load=lambda b=blob: b))
         media.append(dict(frame_info(rid, i, data), name=name))
     args.total_frames = len(frames)
     labels = dict(enumerate(sorted(set(track3d.LABELS.values())), 1))
+    args.lidar_scores = []
     raw, _ = annotate.ADAPTERS["lidar3d"](frames, {v: k for k, v in labels.items()}, args)
     ck.validate_tracks(raw, len(frames))
     tracks = [dense_track(f"{rid}-t{i}", labels[t["label_id"]], t["shapes"], len(frames))
               for i, t in enumerate(raw)]
+    clouds = [np.fromfile(directory / f"{i}.bin", dtype="<f4").reshape(-1, 4) for i in range(len(frames))]
+    for track, scores in zip(tracks, args.lidar_scores, strict=True):
+        for key in track["keyframes"]:
+            if not key["outside"]:
+                geom = key["geom"]
+                geom["confidence"] = scores[key["frame"]]
+                fit = fit_box(clouds[key["frame"]], geom)
+                if fit:
+                    geom["fit"] = fit
     return dict(task="lidar3d", frames=media, tracks=tracks, totals=dict(tracks=len(tracks)),
                 model=dict(name="CenterPoint", sha256=digest, judge=args.lidar_judge,
                            device="cuda" if torch.cuda.is_available() else "cpu"))

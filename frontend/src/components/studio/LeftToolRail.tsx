@@ -1,4 +1,6 @@
+import { useStudioStore } from '../../store/studioStore';
 import {
+  Box,
   Camera,
   Compass,
   Crosshair,
@@ -11,6 +13,8 @@ import {
 import type { PointColorMode } from '../../lib/lidarGeometry';
 
 interface LeftToolRailProps {
+  drawClass: string;
+  onDraw: () => void;
   hasSelection: boolean;
   pointColorMode: PointColorMode;
   showGridAndAxes: boolean;
@@ -28,6 +32,7 @@ interface LeftToolRailProps {
 }
 
 export function LeftToolRail({
+  drawClass, onDraw,
   hasSelection,
   pointColorMode,
   showGridAndAxes,
@@ -43,6 +48,7 @@ export function LeftToolRail({
   onToggleCameraPanel,
   onToggleLogDrawer,
 }: LeftToolRailProps) {
+  const { drawingLabel, setDrawingLabel, pointCloud, isLoadingFrame } = useStudioStore();
   const btnBase =
     'flex h-8 w-8 items-center justify-center rounded-lg transition-colors';
   const inactive =
@@ -53,8 +59,18 @@ export function LeftToolRail({
   return (
     <nav
       aria-label="3D viewport tools"
-      className="studio-panel flex w-12 shrink-0 flex-col items-center gap-1.5 py-2.5"
+      className="studio-panel flex w-12 shrink-0 flex-col items-center gap-1.5 overflow-y-auto py-2.5 [&>button]:shrink-0"
     >
+      <button type="button" aria-label={drawingLabel ? 'Cancel drawing' : 'Draw cuboid'}
+        title={drawingLabel ? 'Cancel drawing (Esc)' : 'Draw cuboid (N) · ' + drawClass}
+        aria-pressed={!!drawingLabel} disabled={!pointCloud || isLoadingFrame}
+        className="flex h-12 w-10 flex-col items-center justify-center gap-1 rounded-lg bg-teal-400/10 text-[10px] text-teal-200 aria-pressed:bg-teal-200 aria-pressed:text-slate-950 disabled:opacity-40"
+        onClick={() => {
+          if (!drawingLabel) onDraw();
+          setDrawingLabel(drawingLabel ? null : drawClass);
+        }}>
+        <Box size={19}/>{drawingLabel ? 'Cancel' : 'Draw'}
+      </button>
       <button
         type="button"
         onClick={onResetCamera}
@@ -68,7 +84,7 @@ export function LeftToolRail({
         type="button"
         onClick={onFocusSelected}
         disabled={!hasSelection}
-        title="Focus selected object (F)"
+        title="Focus selected object (Z)"
         className={`${btnBase} ${inactive} disabled:opacity-25 disabled:hover:bg-transparent`}
       >
         <Crosshair className="h-4 w-4" />

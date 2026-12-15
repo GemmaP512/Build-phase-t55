@@ -1,5 +1,12 @@
+import { Shortcuts } from './components/studio/Shortcuts';
+import { DemoBenchmark } from './components/studio/DemoBenchmark';
+import { applyModelOptions, type ModelOptions } from './lib/modelOptions';
+import { ReferencePanel } from './components/studio/ReferencePanel';
+import { demoSceneId, demoFrames } from './lib/demoScene';
+import type { ReferenceFrame } from './lib/reference';
+import { AnnotationBar } from './components/studio/AnnotationBar';
 import { AlertOctagon, X } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CameraReferencePanel } from './components/studio/CameraReferencePanel';
 import { LeftToolRail } from './components/studio/LeftToolRail';
 import { RightInspectorDock } from './components/studio/RightInspectorDock';
@@ -14,12 +21,15 @@ const COLOR_MODES: PointColorMode[] = ['height', 'intensity', 'flat'];
 
 export default function App() {
   const {
+    activeRunId,
     apiMode,
+    localFile,
+    editBox,
     datasets,
     selectedDatasetId,
     runOptions,
     runProgress,
-    result,
+    result: rawResult,
     currentFrameIndex,
     pointCloud,
     cameras,
@@ -47,6 +57,7 @@ export default function App() {
     selectDataset,
     updateRunOptions,
     triggerDryRun,
+    autoAnnotate,
     setFrameIndex,
     selectTrack,
     toggleTrackHidden,
@@ -74,54 +85,65 @@ export default function App() {
     void initializeStudio();
   }, [initializeStudio]);
 
+  const demo = activeRunId === demoSceneId;
+  const [drawClass, setDrawClass] = useState('Car');
+  const [range, setRange] = useState<ModelOptions["range"]>();
+  const [options, setOptions] = useState<ModelOptions>({ filtering: false, threshold: 0.45, smartFit: false });
+  const processed = useMemo(() => rawResult && applyModelOptions(rawResult, { ...options, range: demo ? range : undefined }), [rawResult, options, range, demo]);
+  const result = processed?.output ?? null;
+  const [references, setReferences] = useState<ReferenceFrame[]>([]);
+  const [showTruth, setShowTruth] = useState(false);
+  const [showAnnotations, setShowAnnotations] = useState(true);
+  const [referenceError, setReferenceError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const reference = useMemo(() => {
+    const frame = demo ? references[currentFrameIndex] : undefined;
+    if (!frame || !range) return frame;
+    return { ...frame, boxes: frame.boxes.filter(({ corners }) => {
+      const x = corners.reduce((sum, v) => sum + v[0], 0) / corners.length;
+      const y = corners.reduce((sum, v) => sum + v[1], 0) / corners.length;
+      return Math.hypot(x, y) <= range;
+    }) };
+  }, [demo, references, currentFrameIndex, range]);
+  useEffect(() => {
+    if (!demo || references.length) return;
+    const controller = new AbortController();
+    setReferenceError(false);
+    fetch(`${import.meta.env.BASE_URL}${demoSceneId}/reference.json`, { signal: controller.signal })
+      .then(response => response.json())
+      .then((frames: ReferenceFrame[]) => {
+        if (frames.length !== demoFrames.length || frames.some((f, i) => !demoFrames[i].name.includes(f.id))) {
+          throw new Error('Reference timestamps do not match the demo.');
+        }
+        setReferences(frames);
+      })
+      .catch(() => { if (!controller.signal.aborted) setReferenceError(true); });
+    return () => controller.abort();
+  }, [demo, references.length, retry]);
+
   // Frame playback loop
   useEffect(() => {
     if (!isPlaying || !result || result.frames.length <= 1) return;
     const timer = window.setInterval(() => {
       const state = useStudioStore.getState();
       const total = state.result?.frames.length ?? 0;
-      if (total <= 1) return;
+      if (total <= 1 || state.isLoadingFrame) return;
       const next = (state.currentFrameIndex + 1) % total;
       void state.setFrameIndex(next);
     }, 420);
     return () => window.clearInterval(timer);
   }, [isPlaying, result]);
 
-  // Studio keyboard shortcuts (ignored when typing in inputs/selects)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-
-      const state = useStudioStore.getState();
-      const frameCount = state.result?.frames.length ?? 0;
-
-      if (e.key === 'ArrowLeft' && frameCount > 0) {
-        e.preventDefault();
-        void state.setFrameIndex(state.currentFrameIndex - 1);
-      } else if (e.key === 'ArrowRight' && frameCount > 0) {
-        e.preventDefault();
-        void state.setFrameIndex(state.currentFrameIndex + 1);
-      } else if (e.key === ' ' && frameCount > 1) {
-        e.preventDefault();
-        state.setIsPlaying(!state.isPlaying);
-      } else if (e.key === 'r' || e.key === 'R') {
-        state.issueCameraCommand('reset');
-      } else if ((e.key === 'f' || e.key === 'F') && state.selectedTrackId) {
-        state.issueCameraCommand('focus-selected');
-      } else if (e.key === 't' || e.key === 'T') {
-        state.issueCameraCommand('top-down');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const hiddenSet = useMemo(() => new Set(hiddenTrackIds), [hiddenTrackIds]);
 
-  const { cuboids: activeCuboids, sparseGapTrackIds } = useMemo(
+  const { cuboids: activeCuboids } = useMemo(
     () => resolveFrameCuboids(result?.tracks ?? [], currentFrameIndex),
     [currentFrameIndex, result?.tracks]
+  );
+
+  const { sparseGapTrackIds } = useMemo(
+    () => resolveFrameCuboids(rawResult?.tracks ?? [], currentFrameIndex),
+    [currentFrameIndex, rawResult?.tracks]
   );
 
   const selectedCuboid = useMemo(
@@ -133,8 +155,11 @@ export default function App() {
     result?.provenance ?? pointCloud?.provenance ?? datasets.find((d) => d.id === selectedDatasetId)?.provenance ?? 'mock';
 
   return (
-    <div className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-[#0c0e12] p-2 text-[#edf0f5]">
+    <div className="studio-shell flex h-screen w-screen flex-col gap-2 overflow-hidden bg-[#0c0e12] p-2 text-[#edf0f5]">
       <TopToolbar
+        shortcuts={<Shortcuts box={selectedCuboid} drawClass={drawClass} showAnnotations={!demo || showAnnotations}
+          reveal={() => setShowAnnotations(true)} toggleTruth={reference ? () => setShowTruth(v => !v) : undefined} />}
+        localFile={localFile}
         apiMode={apiMode}
         provenance={effectiveProvenance}
         runState={runProgress?.state ?? 'idle'}
@@ -146,8 +171,12 @@ export default function App() {
         onChangeApiMode={(mode) => void setApiMode(mode)}
         onSetFrame={(idx) => void setFrameIndex(idx)}
         onTogglePlay={() => setIsPlaying(!isPlaying)}
-        onRunDryRun={() => void triggerDryRun()}
+        onAutoAnnotate={() => { setShowAnnotations(true); void autoAnnotate(); }}
       />
+
+      <AnnotationBar result={result} drawClass={drawClass} setDrawClass={setDrawClass}
+        options={options} setOptions={setOptions} removed={processed?.removed ?? 0}
+        adjusted={processed?.adjusted ?? 0} demo={demo} />
 
       {errorBanner && (
         <div
@@ -168,8 +197,10 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex flex-1 gap-2 overflow-hidden">
+      <div className="studio-layout flex flex-1 gap-2 overflow-hidden">
         <LeftToolRail
+          drawClass={drawClass}
+          onDraw={() => setShowAnnotations(true)}
           hasSelection={Boolean(selectedCuboid)}
           pointColorMode={pointColorMode}
           showGridAndAxes={showGridAndAxes}
@@ -192,11 +223,42 @@ export default function App() {
 
         {/* Center 3D workspace column */}
         <main className="flex flex-1 flex-col gap-2 overflow-hidden">
-          <div className="flex flex-1 gap-2 overflow-hidden">
+          {demo && (
+            <div className="studio-panel flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-xs">
+              <div role="group" aria-label="Detection range"
+                title="Horizontal distance from LiDAR to original box centre. Filters prelabels, Ground Truth and export. Manual boxes are kept."
+                className="flex items-center gap-0.5 rounded-lg border border-slate-700 bg-slate-950/60 p-0.5">
+                <span className="px-1.5 text-slate-400">Range</span>
+                {([undefined, 30, 40, 50] as const).map(m => (
+                  <button key={m ?? 'all'} type="button" aria-pressed={range === m} onClick={() => setRange(m)}
+                    className="rounded-md px-2 py-1 font-medium tabular-nums text-slate-300 hover:bg-slate-700 aria-pressed:bg-teal-300 aria-pressed:text-slate-950">
+                    {m ? m + ' m' : 'All'}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-[#ff86e1]">
+                <input className="accent-pink-400" type="checkbox" checked={showTruth} disabled={!reference}
+                  onChange={e => setShowTruth(e.target.checked)} />
+                Ground Truth {reference && `· ${reference.boxes.length}`}
+              </label>
+              <label className="flex items-center gap-2 text-teal-200">
+                <input type="checkbox" className="accent-teal-300" checked={showAnnotations}
+                  onChange={e => setShowAnnotations(e.target.checked)} />
+                Annotations · {activeCuboids.length}
+              </label>
+              {rawResult?.tracks.some(t => t.source === 'auto') && <DemoBenchmark options={{ ...options, range }} />}
+              {referenceError && <button className="text-amber-300" onClick={() => setRetry(n => n + 1)}>Retry reference data</button>}
+              <button className="ml-auto text-slate-200" aria-pressed={showCameraPanel}
+                onClick={() => setShowCameraPanel(!showCameraPanel)}>{showCameraPanel ? 'Hide' : 'Show'} 2D cameras</button>
+            </div>
+          )}
+          <div className="viewer-row flex flex-1 gap-2 overflow-hidden">
             <div className="studio-panel flex-1 overflow-hidden">
               <PerspectiveViewport
+                range={demo ? range : undefined}
                 pointsXyzi={pointCloud?.points ?? null}
-                cuboids={activeCuboids}
+                groundTruth={showTruth ? reference?.boxes : undefined}
+                cuboids={demo && !showAnnotations ? [] : activeCuboids}
                 selectedTrackId={selectedTrackId}
                 hiddenTrackIds={hiddenSet}
                 pointColorMode={pointColorMode}
@@ -209,11 +271,17 @@ export default function App() {
                 showGridAndAxes={showGridAndAxes}
                 provenance={effectiveProvenance}
                 cameraCommand={cameraCommand}
+                onPlaceSelected={position => selectedCuboid && editBox({ ...selectedCuboid, position })}
                 onSelectTrack={selectTrack}
               />
             </div>
 
-            {showCameraPanel && (
+            {showCameraPanel && reference && (
+              <ReferencePanel frame={reference} showTruth={showTruth}
+                boxes={showAnnotations ? activeCuboids.filter(box => !hiddenSet.has(box.trackId)) : []}
+                onClose={() => setShowCameraPanel(false)} />
+            )}
+            {showCameraPanel && !demo && (
               <CameraReferencePanel
                 cameras={cameras}
                 onClose={() => setShowCameraPanel(false)}
@@ -238,6 +306,7 @@ export default function App() {
         </main>
 
         <RightInspectorDock
+          localFile={localFile}
           tab={rightTab}
           apiMode={apiMode}
           datasets={datasets}
@@ -263,7 +332,7 @@ export default function App() {
           onSetTab={setRightTab}
           onSelectDataset={selectDataset}
           onUpdateRunOptions={updateRunOptions}
-          onTriggerDryRun={() => void triggerDryRun()}
+          onTriggerDryRun={() => void (apiMode === 'real' ? autoAnnotate() : triggerDryRun())}
           onSelectTrack={selectTrack}
           onFocusSelected={() => issueCameraCommand('focus-selected')}
           onToggleTrackHidden={toggleTrackHidden}

@@ -9,7 +9,7 @@
  *   Source: `cvatkit.py` L1007-1050, `lidar3d.py` L454-460, `annotate.py` L3536-3550.
  * - Point clouds: little-endian Float32 N x 4 (`x, y, z, intensity`), missing intensity = 0,
  *   non-finite rows filtered. Source: `lidar3d.py` L114-141.
- * - No confidence score is emitted on `lidar3d` tracks (`cvatkit.py` / `annotate.py`).
+ * - Confidence is per detection. Interpolated boxes carry null.
  * - Camera calibration is unavailable (`calibration: null`).
  */
 
@@ -69,6 +69,10 @@ export interface PointCloudData {
 }
 
 export interface Cuboid3D {
+  confidence?: number | null;
+  trackConfidence?: number;
+  sourceKeyframe?: boolean;
+  fit?: Pick<Cuboid3D, 'position' | 'size' | 'yaw'>;
   /** Run-scoped stable shape or track-frame identifier */
   id: string;
   /** Associated track identifier */

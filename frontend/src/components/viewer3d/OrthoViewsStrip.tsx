@@ -1,3 +1,7 @@
+import { resizeCuboid } from '../../lib/cuboidEditing';
+import { useStudioStore } from '../../store/studioStore';
+
+
 import { RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -8,7 +12,12 @@ import {
 } from '../../lib/lidarGeometry';
 import type { Cuboid3D } from '../../types/lidar';
 
+const handles = [
+  [-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1],
+];
+
 interface OrthoPaneProps {
+  box: Cuboid3D | null;
   title: string;
   view: OrthoViewKind;
   pointsXyzi: Float32Array | null;
@@ -17,14 +26,20 @@ interface OrthoPaneProps {
 }
 
 function OrthoCanvasPane({
+  box,
   title,
   view,
   pointsXyzi,
   target,
   accentColor,
 }: OrthoPaneProps) {
+  const locked = useStudioStore(s => !!box && s.lockedIds.includes(box.trackId));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [drag, setDrag] = useState<{
+    box: Cuboid3D; x: number; y: number; u: number; v: number;
+    width: number; height: number; scale: number; pointer: number;
+  } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [canvasSize, setCanvasSize] = useState({ width: 300, height: 150 });
 
@@ -48,6 +63,13 @@ function OrthoCanvasPane({
     return projectOrthoSlab(pointsXyzi ?? empty, target, view);
   }, [pointsXyzi, target, view]);
 
+  const halfMeters = projection.halfExtent / zoom;
+  const scale = drag?.scale ?? Math.min(canvasSize.width, canvasSize.height) / (2 * Math.max(halfMeters, 0.25));
+  const bw = projection.boxSpanU * scale;
+  const bh = projection.boxSpanV * scale;
+  const cx = canvasSize.width / 2 + (drag ? drag.u * (bw - drag.width) / 2 : 0);
+  const cy = canvasSize.height / 2 + (drag ? drag.v * (bh - drag.height) / 2 : 0);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -64,10 +86,7 @@ function OrthoCanvasPane({
     ctx.fillStyle = '#080a0e';
     ctx.fillRect(0, 0, width, height);
 
-    const cx = width / 2;
-    const cy = height / 2;
-    const halfMeters = projection.halfExtent / zoom;
-    const pxPerMeter = Math.min(width, height) / (2 * Math.max(halfMeters, 0.25));
+    const pxPerMeter = scale;
 
     // Softer metric grid
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
@@ -122,20 +141,6 @@ function OrthoCanvasPane({
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x0, y0, bw, bh);
 
-      // Subtle corner inspection markers
-      const corners: [number, number][] = [
-        [x0, y0],
-        [x0 + bw, y0],
-        [x0 + bw, y0 + bh],
-        [x0, y0 + bh],
-      ];
-      ctx.fillStyle = '#f87171';
-      for (const [rx, ry] of corners) {
-        ctx.beginPath();
-        ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
       // Soft emerald heading indicator
       ctx.fillStyle = '#4ec990';
       ctx.beginPath();
@@ -148,7 +153,7 @@ function OrthoCanvasPane({
       }
       ctx.fill();
     }
-  }, [accentColor, canvasSize, projection, target.isObject, zoom]);
+  }, [accentColor, canvasSize, projection, target.isObject, cx, cy, halfMeters, scale]);
 
   return (
     <div
@@ -193,12 +198,46 @@ function OrthoCanvasPane({
         ref={containerRef}
         onWheel={(e) => {
           e.preventDefault();
+          if (drag) return;
           const factor = e.deltaY < 0 ? 1.14 : 0.88;
           setZoom((z) => Math.max(0.45, Math.min(3.5, z * factor)));
         }}
         className="relative flex-1 overflow-hidden"
       >
         <canvas ref={canvasRef} className="block h-full w-full" />
+        {box && !locked && handles.map(([u, v]) => {
+          const cursor = !u ? 'ns' : !v ? 'ew' : u === v ? 'nwse' : 'nesw';
+          return <button key={u + ',' + v} className="resize-handle" type="button"
+            aria-label={`Resize ${title} ${v < 0 ? 'upper' : v > 0 ? 'lower' : ''} ${u < 0 ? 'left' : u > 0 ? 'right' : ''}`.trim()}
+            title="Drag to resize"
+            style={{ left: cx + u * bw / 2, top: cy + v * bh / 2, cursor: cursor + '-resize' }}
+            onPointerDown={event => {
+              if (!event.isPrimary || event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              useStudioStore.getState().setIsPlaying(false);
+              setDrag({ box, x: event.clientX, y: event.clientY, u, v, width: bw,
+                height: bh, scale, pointer: event.pointerId });
+            }}
+            onPointerMove={event => {
+              if (!drag || event.pointerId !== drag.pointer || drag.box.id !== box.id) return;
+              useStudioStore.getState().editBox(resizeCuboid(drag.box, view, drag.u, drag.v,
+                (event.clientX - drag.x) / drag.scale, (event.clientY - drag.y) / drag.scale), drag);
+            }}
+            onLostPointerCapture={() => setDrag(null)}
+            onPointerCancel={() => {
+              if (drag) useStudioStore.getState().editBox(drag.box);
+              setDrag(null);
+            }}
+            onKeyDown={event => {
+              const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+              const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+              if (!dx && !dy) return;
+              event.preventDefault();
+              event.stopPropagation();
+              useStudioStore.getState().editBox(resizeCuboid(box, view, u, v, dx * 0.05, dy * 0.05));
+            }}
+          />;
+        })}
         {!target.isObject && (
           <div className="pointer-events-none absolute bottom-2 left-2.5 rounded-md bg-[#13161c]/80 px-2 py-0.5 text-[10px] text-[#7c8596] backdrop-blur-sm">
             Select an object to frame tightly
@@ -241,10 +280,12 @@ export function OrthoViewsStrip({
 
   return (
     <section
+      key={selectedCuboid?.id}
       aria-label="Orthographic views"
       className="grid h-48 shrink-0 grid-cols-3 gap-2"
     >
       <OrthoCanvasPane
+        box={selectedCuboid}
         title="Top"
         view="top"
         pointsXyzi={pointsXyzi}
@@ -252,6 +293,7 @@ export function OrthoViewsStrip({
         accentColor={accent}
       />
       <OrthoCanvasPane
+        box={selectedCuboid}
         title="Side"
         view="side"
         pointsXyzi={pointsXyzi}
@@ -259,6 +301,7 @@ export function OrthoViewsStrip({
         accentColor={accent}
       />
       <OrthoCanvasPane
+        box={selectedCuboid}
         title="Front"
         view="front"
         pointsXyzi={pointsXyzi}

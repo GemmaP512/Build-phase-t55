@@ -242,17 +242,29 @@ class MockLidarApiAdapter implements LidarApiAdapter {
 type WireTrack = Pick<LidarTrack, 'id' | 'label' | 'kind' | 'dense'> & {
   keyframes: { frame: number; outside: boolean; geom: Omit<Cuboid3D, 'trackId' | 'source'> }[];
 };
-type WireResult = Pick<LidarInferenceResult, 'runId' | 'task' | 'frames' | 'provenance'> & {
+export type WireResult = Pick<LidarInferenceResult, 'runId' | 'task' | 'frames' | 'provenance'> & {
   version: '0.1';
   tracks: WireTrack[];
 };
+
+export function normalizeResult(data: WireResult, datasetId: string): LidarInferenceResult {
+  const totals: Record<string, number> = {};
+  const tracks = data.tracks.map((track): LidarTrack => {
+    totals[track.label] = (totals[track.label] ?? 0) + 1;
+    return { ...track, source: 'auto', keyframes: track.keyframes.map(({frame, outside, geom}) => ({
+      frame, outside, cuboid: { ...geom, frame, outside, trackId: track.id, source: 'auto' },
+    })) };
+  });
+  return { ...data, tracks, totals, warnings: [], contractVersion: data.version,
+    datasetId };
+}
 
 class HttpLidarApiAdapter implements LidarApiAdapter {
   readonly mode: ApiAdapterMode = 'real';
   private readonly basePath: string;
   private dataset?: DatasetSummary;
 
-  constructor(basePath = '/api') {
+  constructor(basePath = import.meta.env.VITE_LIDAR_API_BASE || '/api') {
     this.basePath = basePath.replace(/\/$/, '');
   }
 
@@ -269,7 +281,7 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
     } catch {
       throw new LidarApiError(
         'BACKEND_UNREACHABLE',
-        'Local FastAPI wrapper is not reachable on /api (127.0.0.1:8712). Start the server or switch to Mock mode.'
+        'Cannot reach the inference API. Check the model service and its configured API URL.'
       );
     }
 
@@ -290,6 +302,9 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
       throw new LidarApiError(code, detail, res.status);
     }
 
+    if (!res.headers.get('content-type')?.includes('application/json')) {
+      throw new LidarApiError('BACKEND_UNREACHABLE', 'This deployment needs a LiDAR inference API.');
+    }
     return (await res.json()) as T;
   }
 
@@ -342,15 +357,7 @@ class HttpLidarApiAdapter implements LidarApiAdapter {
         data.provenance !== this.dataset.provenance) {
       throw new LidarApiError('CONTRACT', 'Unexpected result. Reconnect to the local API.');
     }
-    const totals: Record<string, number> = {};
-    const tracks = data.tracks.map((track): LidarTrack => {
-      totals[track.label] = (totals[track.label] ?? 0) + 1;
-      return { ...track, source: 'auto', keyframes: track.keyframes.map(({frame, outside, geom}) => ({
-        frame, outside, cuboid: { ...geom, frame, outside, trackId: track.id, source: 'auto' },
-      })) };
-    });
-    return { ...data, tracks, totals, warnings: [], contractVersion: data.version,
-      datasetId: this.dataset.id };
+    return normalizeResult(data, this.dataset.id);
   }
 
   async getFramePointCloud(

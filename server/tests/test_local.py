@@ -39,6 +39,14 @@ class Local(TestCase):
         with self.assertRaises(local.InputError):
             local.select(self.root, start="../x")
 
+    def test_exported_scene_names(self):
+        scene = self.root / "scene-0103"
+        scene.mkdir()
+        names = ["001-1533151603547590.pcd.bin", "002-1533151604048025.pcd.bin"]
+        for name in reversed(names):
+            (scene/name).write_bytes(self.data)
+        self.assertEqual(local.select(scene, 32)["files"], names)
+
     def test_corrupt(self):
         (self.folder/self.name).write_bytes(b"123")
         with self.assertRaises(local.InputError):

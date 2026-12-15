@@ -84,3 +84,104 @@ input[type='range'].studio-range {
   accent-color: #5b8def;
   cursor: pointer;
 }
+
+.annotation-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem 1rem;
+  padding: .65rem 1rem;
+  border: 1px solid #31454e;
+  border-radius: .8rem;
+  background: linear-gradient(110deg, #142e32, #18232e 58%, #151b24);
+}
+.file-drop, .edit-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  border-radius: .5rem;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.file-drop {
+  border: 1px dashed #56817f;
+  padding: .35rem 1.25rem;
+  color: #a4e7dc;
+  background: #14292e;
+  text-align: left;
+}
+.file-drop small { display: block; color: #a3b5bd; font-size: .64rem }
+.file-drop:hover, .file-drop.dragging { background: #203d41; border-color: #74e6d0 }
+.edit-action { padding: .45rem .65rem; background: #242d39; border: 1px solid #3a4958; color: #e0e9f1 }
+.edit-action.primary { background: #99ecd6; border-color: #99ecd6; color: #102a25; font-weight: 650 }
+.edit-action.danger { color: #ffabb5; border-color: #603b49; background: #31232c }
+.edit-action:hover { filter: brightness(1.15) }
+.edit-action:disabled { opacity: .4; cursor: default }
+:focus-visible { outline: 2px solid #99ecd6; outline-offset: 2px }
+
+@media (max-width: 1000px) {
+  .studio-shell { height: 100dvh; overflow-y: auto }
+  .studio-layout { flex: none; display: grid; grid-template-columns: 3rem minmax(0, 1fr); overflow: visible }
+  .studio-layout > main { height: max(480px, 68vh) }
+  .studio-layout > aside:last-child { grid-column: 1 / -1; width: 100%; min-height: 320px; max-height: 75vh }
+  .studio-layout main > .viewer-row { flex-wrap: wrap }
+  .studio-layout main > .viewer-row > .studio-panel:first-child { min-width: 60% }
+  .studio-layout main > .viewer-row > .studio-panel:nth-child(2) { width: 32%; min-width: 0 }
+  .studio-shell header > div:nth-child(2) { min-width: min(26rem, 100%); overflow-x: auto }
+}
+@media (max-width: 600px) {
+  .annotation-bar { align-items: stretch; flex-direction: column }
+  .studio-layout main > .viewer-row { flex-direction: column; flex-wrap: nowrap }
+  .studio-layout main > .viewer-row > .studio-panel:nth-child(2) { width: 100%; max-height: 6rem; overflow-y: auto }
+  .studio-layout main > .grid { height: 8rem }
+}
+
+.reference-panel { width: clamp(255px, 24vw, 420px); }
+.reference-panel button { cursor: pointer }
+@media (max-width: 600px) {
+  .studio-layout main > .viewer-row > .reference-panel:nth-child(2) { max-height: 15rem }
+  .studio-layout > main:has(.reference-panel) { height: 780px }
+}
+
+.resize-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+.resize-handle::after {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #10222c;
+  border-radius: 2px;
+  background: #c2fff3;
+  box-shadow: 0 0 0 1px #10222c;
+}
+.resize-handle:is(:hover, :active, :focus-visible)::after { background: #36e6c2; transform: scale(1.3) }
+
+.cuboid-row {
+  padding: 9px 9px 8px 11px;
+  border: 1px solid color-mix(in srgb, var(--row-color) 23%, #232834);
+  border-left: 3px solid var(--row-color);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--row-color) 8%, #151920);
+  scroll-margin-block: 8px;
+}
+.cuboid-row:hover { background: color-mix(in srgb, var(--row-color) 13%, #151920) }
+.cuboid-row[data-selected=true] { border-color: var(--row-color); background: color-mix(in srgb, var(--row-color) 11%, #13161c) }
+.cuboid-row[data-hidden=true] { opacity: .62 }
+.row-id, .row-tool { display: flex; align-items: center; cursor: pointer; border-radius: 5px }
+.row-id { width: 78px; gap: 5px; font-weight: 650; color: color-mix(in srgb, var(--row-color) 80%, white) }
+.row-id svg { flex-shrink: 0 }
+.row-measure { text-align: left; font-size: 11px; font-variant-numeric: tabular-nums; color: #d4dce8; cursor: pointer }
+.row-measure span { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: #a0afbe }
+.row-tool { width: 29px; height: 27px; justify-content: center; color: #b2bfce }
+.row-tool svg { width: 14px; height: 14px }
+.row-tool:hover, .row-id:hover { color: white; background: #ffffff12 }
+.row-tool[aria-pressed=true] { color: #92f6dd; background: #65e6c017 }
